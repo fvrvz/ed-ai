@@ -1,0 +1,970 @@
+import { Hono } from 'hono';
+import { cors } from 'hono/cors';
+import type { AppVariables, AuthUser, Env, UserRole } from './types';
+import { hashPassword, signJwt, verifyJwt, verifyPassword } from './lib/crypto';
+import { deleteStorageObject, getStorageObject, putStorageObject } from './lib/storage';
+import { callServerLlm, embedTexts, searchCourseVectors, type RagCitation } from './lib/rag';
+
+const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
+
+app.use(
+  '/api/*',
+  cors({
+    origin: '*',
+    allowHeaders: ['Content-Type', 'Authorization'],
+    allowMethods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
+  }),
+);
+
+app.get('/api/health', (c) =>
+  c.json({ ok: true, storageProvider: c.env.STORAGE_PROVIDER, runtime: 'cloudflare-workers' }),
+);
+
+// ---------------------------------------------------------------------------
+// Auth (Public)
+// ---------------------------------------------------------------------------
+app.post('/api/auth/register', async (c) => {
+  const body = await c.req.json<{
+    email: string;
+    password: string;
+    firstName: string;
+    lastName: string;
+    institutionCode?: string;
+    role?: UserRole;
+  }>();
+
+  if (!body.email || !body.password || !body.firstName) {
+    return c.json({ error: 'email, password, and firstName are required' }, 400);
+  }
+
+  const existing = await c.env.DB.prepare('SELECT id FROM users WHERE email = ?')
+    .bind(body.email.toLowerCase().trim())
+    .first();
+  if (existing) return c.json({ error: 'Account already exists' }, 409);
+
+  let clientId: string | null = null;
+  if (body.institutionCode) {
+    const client = await c.env.DB.prepare('SELECT id, is_active FROM clients WHERE code = ?')
+      .bind(body.institutionCode.trim().toUpperCase())
+      .first<{ id: string; is_active: number }>();
+    if (!client || !client.is_active) {
+      return c.json({ error: 'Invalid or inactive institution code' }, 400);
+    }
+    clientId = client.id;
+  }
+
+  // First user ever created without institutionCode becomes super_admin
+  const userCount = await c.env.DB.prepare('SELECT COUNT(*) as cnt FROM users').first<{ cnt: number }>();
+  const role: UserRole =
+    (userCount?.cnt ?? 0) === 0
+      ? 'super_admin'
+      : body.role && ['student', 'teacher', 'parent'].includes(body.role)
+        ? body.role
+        : 'student';
+
+  const id = crypto.randomUUID();
+  const passwordHash = await hashPassword(body.password);
+
+  await c.env.DB.prepare(
+    `INSERT INTO users (id, client_id, email, password_hash, first_name, last_name, role)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(id, clientId, body.email.toLowerCase().trim(), passwordHash, body.firstName.trim(), (body.lastName || '').trim(), role)
+    .run();
+
+  const authUser: AuthUser = {
+    id,
+    email: body.email.toLowerCase().trim(),
+    role,
+    clientId,
+    firstName: body.firstName.trim(),
+    lastName: (body.lastName || '').trim(),
+  };
+  const token = await signJwt(authUser, c.env.JWT_SECRET);
+  return c.json({ token, user: authUser }, 201);
+});
+
+app.post('/api/auth/login', async (c) => {
+  const body = await c.req.json<{ email: string; password: string }>();
+  if (!body.email || !body.password) {
+    return c.json({ error: 'Email and password required' }, 400);
+  }
+
+  const row = await c.env.DB.prepare(
+    'SELECT id, client_id, email, password_hash, first_name, last_name, role, is_active FROM users WHERE email = ?',
+  )
+    .bind(body.email.toLowerCase().trim())
+    .first<{
+      id: string;
+      client_id: string | null;
+      email: string;
+      password_hash: string;
+      first_name: string;
+      last_name: string;
+      role: UserRole;
+      is_active: number;
+    }>();
+
+  if (!row || !row.is_active) return c.json({ error: 'Invalid credentials' }, 401);
+  const valid = await verifyPassword(body.password, row.password_hash);
+  if (!valid) return c.json({ error: 'Invalid credentials' }, 401);
+
+  const authUser: AuthUser = {
+    id: row.id,
+    email: row.email,
+    role: row.role,
+    clientId: row.client_id,
+    firstName: row.first_name,
+    lastName: row.last_name,
+  };
+  const token = await signJwt(authUser, c.env.JWT_SECRET);
+  return c.json({ token, user: authUser });
+});
+
+// ---------------------------------------------------------------------------
+// Auth Middleware for all remaining /api/* routes
+// ---------------------------------------------------------------------------
+app.use('/api/*', async (c, next) => {
+  if (c.req.path === '/api/health' || c.req.path.startsWith('/api/auth/login') || c.req.path.startsWith('/api/auth/register')) {
+    return next();
+  }
+  const auth = c.req.header('Authorization');
+  const token = auth?.startsWith('Bearer ') ? auth.slice(7) : null;
+  if (!token) return c.json({ error: 'Unauthorized' }, 401);
+
+  const user = await verifyJwt(token, c.env.JWT_SECRET);
+  if (!user) return c.json({ error: 'Invalid or expired token' }, 401);
+
+  c.set('user', user);
+  return next();
+});
+
+app.get('/api/auth/me', (c) => c.json({ user: c.get('user') }));
+
+// ---------------------------------------------------------------------------
+// Super Admin: Institutions (Clients) & Secrets
+// ---------------------------------------------------------------------------
+app.get('/api/clients', async (c) => {
+  const user = c.get('user');
+  if (user.role !== 'super_admin') return c.json({ error: 'Forbidden' }, 403);
+  const { results } = await c.env.DB.prepare(
+    `SELECT c.*,
+      (SELECT COUNT(*) FROM users u WHERE u.client_id = c.id) as user_count,
+      (SELECT COUNT(*) FROM courses co WHERE co.client_id = c.id) as course_count
+     FROM clients c ORDER BY c.created_at DESC`,
+  ).all();
+  return c.json({ clients: results });
+});
+
+app.post('/api/clients', async (c) => {
+  const user = c.get('user');
+  if (user.role !== 'super_admin') return c.json({ error: 'Forbidden' }, 403);
+  const body = await c.req.json<{ name: string; code: string }>();
+  if (!body.name || !body.code) return c.json({ error: 'name and code required' }, 400);
+
+  const id = crypto.randomUUID();
+  const code = body.code.trim().toUpperCase();
+  await c.env.DB.prepare('INSERT INTO clients (id, name, code) VALUES (?, ?, ?)').bind(id, body.name.trim(), code).run();
+  await c.env.DB.prepare('INSERT INTO client_settings (id, client_id) VALUES (?, ?)').bind(crypto.randomUUID(), id).run();
+  return c.json({ id, name: body.name.trim(), code }, 201);
+});
+
+app.get('/api/settings', async (c) => {
+  const user = c.get('user');
+  if (!['admin', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
+  const targetClientId = c.req.query('clientId') || user.clientId;
+  if (!targetClientId) return c.json({ error: 'clientId required' }, 400);
+  if (user.role !== 'super_admin' && targetClientId !== user.clientId) return c.json({ error: 'Forbidden' }, 403);
+
+  const row = await c.env.DB.prepare('SELECT client_id, groq_api_key, groq_model_name, socratic_default FROM client_settings WHERE client_id = ?')
+    .bind(targetClientId)
+    .first<{ client_id: string; groq_api_key: string | null; groq_model_name: string; socratic_default: number }>();
+
+  return c.json({
+    clientId: targetClientId,
+    hasGroqKey: Boolean(row?.groq_api_key),
+    groqKeyMasked: row?.groq_api_key ? `••••${row.groq_api_key.slice(-4)}` : null,
+    groqModelName: row?.groq_model_name ?? c.env.DEFAULT_LLM_MODEL,
+    socraticDefault: Boolean(row?.socratic_default),
+  });
+});
+
+app.put('/api/settings', async (c) => {
+  const user = c.get('user');
+  if (!['admin', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
+  const body = await c.req.json<{ clientId?: string; groqApiKey?: string; groqModelName?: string; socraticDefault?: boolean }>();
+  const targetClientId = body.clientId || user.clientId;
+  if (!targetClientId) return c.json({ error: 'clientId required' }, 400);
+  if (user.role !== 'super_admin' && targetClientId !== user.clientId) return c.json({ error: 'Forbidden' }, 403);
+
+  await c.env.DB.prepare(
+    `INSERT INTO client_settings (id, client_id, groq_api_key, groq_model_name, socratic_default)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(client_id) DO UPDATE SET
+       groq_api_key = COALESCE(?, client_settings.groq_api_key),
+       groq_model_name = COALESCE(?, client_settings.groq_model_name),
+       socratic_default = COALESCE(?, client_settings.socratic_default),
+       updated_at = datetime('now')`,
+  )
+    .bind(
+      crypto.randomUUID(),
+      targetClientId,
+      body.groqApiKey ?? null,
+      body.groqModelName ?? c.env.DEFAULT_LLM_MODEL,
+      body.socraticDefault ? 1 : 0,
+      body.groqApiKey ?? null,
+      body.groqModelName ?? null,
+      body.socraticDefault === undefined ? null : body.socraticDefault ? 1 : 0,
+    )
+    .run();
+
+  return c.json({ ok: true });
+});
+
+// ---------------------------------------------------------------------------
+// Users & Institution Onboarding
+// ---------------------------------------------------------------------------
+app.get('/api/users', async (c) => {
+  const user = c.get('user');
+  if (!['admin', 'teacher', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
+  const clientId = user.role === 'super_admin' ? c.req.query('clientId') || user.clientId : user.clientId;
+  if (!clientId) return c.json({ users: [] });
+
+  const { results } = await c.env.DB.prepare(
+    'SELECT id, client_id, email, first_name, last_name, role, phone, is_active, created_at FROM users WHERE client_id = ? ORDER BY created_at DESC',
+  )
+    .bind(clientId)
+    .all();
+  return c.json({ users: results });
+});
+
+app.post('/api/users', async (c) => {
+  const user = c.get('user');
+  if (!['admin', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
+  const body = await c.req.json<{
+    clientId?: string;
+    email: string;
+    password: string;
+    firstName: string;
+    lastName: string;
+    role: UserRole;
+    phone?: string;
+  }>();
+  const targetClientId = user.role === 'super_admin' ? body.clientId || user.clientId : user.clientId;
+  if (!targetClientId) return c.json({ error: 'clientId required' }, 400);
+
+  const id = crypto.randomUUID();
+  const pwHash = await hashPassword(body.password || 'Edai@2026');
+  await c.env.DB.prepare(
+    'INSERT INTO users (id, client_id, email, password_hash, first_name, last_name, role, phone) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+  )
+    .bind(id, targetClientId, body.email.toLowerCase().trim(), pwHash, body.firstName.trim(), body.lastName.trim(), body.role, body.phone ?? null)
+    .run();
+
+  return c.json({ id, email: body.email.toLowerCase().trim(), role: body.role }, 201);
+});
+
+// ---------------------------------------------------------------------------
+// Courses & Assignments
+// ---------------------------------------------------------------------------
+app.get('/api/courses', async (c) => {
+  const user = c.get('user');
+  if (!user.clientId && user.role !== 'super_admin') return c.json({ courses: [] });
+
+  if (user.role === 'admin' || user.role === 'super_admin' || user.role === 'teacher') {
+    const clientId = user.role === 'super_admin' ? c.req.query('clientId') || user.clientId : user.clientId;
+    const { results } = await c.env.DB.prepare(
+      `SELECT co.*,
+        (SELECT COUNT(*) FROM documents d WHERE d.course_id = co.id) as document_count,
+        (SELECT COUNT(*) FROM issues i WHERE i.course_id = co.id AND i.status = 'open') as open_issues_count
+       FROM courses co WHERE co.client_id = ? ORDER BY co.created_at DESC`,
+    )
+      .bind(clientId)
+      .all();
+    return c.json({ courses: results });
+  }
+
+  // Students see published courses assigned directly OR via group_members
+  const { results } = await c.env.DB.prepare(
+    `SELECT DISTINCT co.*,
+      (SELECT COUNT(*) FROM documents d WHERE d.course_id = co.id) as document_count,
+      (SELECT COUNT(*) FROM issues i WHERE i.course_id = co.id AND i.status = 'open') as open_issues_count
+     FROM courses co
+     LEFT JOIN course_assignments ca ON ca.course_id = co.id
+     LEFT JOIN group_members gm ON gm.group_id = ca.group_id
+     WHERE co.client_id = ? AND co.is_published = 1
+       AND (ca.user_id = ? OR gm.user_id = ? OR NOT EXISTS (SELECT 1 FROM course_assignments ca2 WHERE ca2.course_id = co.id))
+     ORDER BY co.created_at DESC`,
+  )
+    .bind(user.clientId, user.id, user.id)
+    .all();
+  return c.json({ courses: results });
+});
+
+app.post('/api/courses', async (c) => {
+  const user = c.get('user');
+  if (!['admin', 'teacher', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
+  if (!user.clientId) return c.json({ error: 'Institution required' }, 400);
+
+  const body = await c.req.json<{ title: string; description?: string; socraticMode?: boolean; isPublished?: boolean }>();
+  if (!body.title) return c.json({ error: 'title required' }, 400);
+
+  const id = crypto.randomUUID();
+  await c.env.DB.prepare(
+    'INSERT INTO courses (id, client_id, teacher_id, title, description, socratic_mode, is_published) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  )
+    .bind(id, user.clientId, user.id, body.title.trim(), body.description ?? '', body.socraticMode ? 1 : 0, body.isPublished ? 1 : 0)
+    .run();
+  return c.json({ id, title: body.title.trim() }, 201);
+});
+
+app.patch('/api/courses/:id', async (c) => {
+  const user = c.get('user');
+  if (!['admin', 'teacher', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
+  const courseId = c.req.param('id');
+  const body = await c.req.json<{ title?: string; description?: string; socraticMode?: boolean; isPublished?: boolean }>();
+
+  await c.env.DB.prepare(
+    `UPDATE courses SET
+      title = COALESCE(?, title),
+      description = COALESCE(?, description),
+      socratic_mode = COALESCE(?, socratic_mode),
+      is_published = COALESCE(?, is_published),
+      updated_at = datetime('now')
+     WHERE id = ? AND client_id = ?`,
+  )
+    .bind(
+      body.title ?? null,
+      body.description ?? null,
+      body.socraticMode === undefined ? null : body.socraticMode ? 1 : 0,
+      body.isPublished === undefined ? null : body.isPublished ? 1 : 0,
+      courseId,
+      user.clientId,
+    )
+    .run();
+
+  return c.json({ ok: true });
+});
+
+// ---------------------------------------------------------------------------
+// Documents (Tigris / R2) + Vectorize Chunk Ingestion
+// ---------------------------------------------------------------------------
+app.get('/api/courses/:id/documents', async (c) => {
+  const user = c.get('user');
+  const courseId = c.req.param('id');
+  const { results } = await c.env.DB.prepare(
+    'SELECT * FROM documents WHERE course_id = ? AND client_id = ? ORDER BY created_at DESC',
+  )
+    .bind(courseId, user.clientId)
+    .all();
+  return c.json({ documents: results });
+});
+
+app.post('/api/courses/:id/documents', async (c) => {
+  const user = c.get('user');
+  if (!['admin', 'teacher', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
+  if (!user.clientId) return c.json({ error: 'Institution required' }, 400);
+
+  const courseId = c.req.param('id');
+  const formData = await c.req.formData();
+  const file = formData.get('file') as File | null;
+  const rawText = formData.get('textContent') as string | null;
+  const docName = (formData.get('name') as string | null) || file?.name || 'course-notes.txt';
+
+  const docId = crypto.randomUUID();
+  const storageKey = `${user.clientId}/${courseId}/${docId}-${docName.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+  const buffer = file ? await file.arrayBuffer() : new TextEncoder().encode(rawText || '').buffer;
+  const mimeType = file?.type || 'text/plain';
+
+  const uploaded = await putStorageObject(c.env, storageKey, buffer, mimeType);
+  await c.env.DB.prepare(
+    'INSERT INTO documents (id, client_id, course_id, name, storage_provider, storage_key, mime_type, embedding_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+  )
+    .bind(docId, user.clientId, courseId, docName, uploaded.provider, uploaded.key, mimeType, 'processing')
+    .run();
+
+  return c.json({ id: docId, storageProvider: uploaded.provider, storageKey: uploaded.key }, 201);
+});
+
+app.post('/api/documents/:id/ingest', async (c) => {
+  const user = c.get('user');
+  if (!['admin', 'teacher', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
+  const docId = c.req.param('id');
+  const body = await c.req.json<{ chunks: Array<{ content: string; pageLabel?: string }> }>();
+
+  const doc = await c.env.DB.prepare('SELECT id, client_id, course_id FROM documents WHERE id = ? AND client_id = ?')
+    .bind(docId, user.clientId)
+    .first<{ id: string; client_id: string; course_id: string }>();
+  if (!doc) return c.json({ error: 'Document not found' }, 404);
+
+  const chunks = (body.chunks || []).filter((ch) => ch.content.trim().length > 0);
+  if (chunks.length === 0) return c.json({ error: 'chunks array required' }, 400);
+
+  const embeddings = await embedTexts(
+    c.env,
+    chunks.map((ch) => ch.content),
+  );
+
+  const vectors: VectorizeVector[] = [];
+  for (let i = 0; i < chunks.length; i++) {
+    const chunkId = crypto.randomUUID();
+    await c.env.DB.prepare(
+      'INSERT INTO document_chunks (id, client_id, course_id, document_id, chunk_index, page_label, content) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    )
+      .bind(chunkId, doc.client_id, doc.course_id, doc.id, i, chunks[i].pageLabel ?? null, chunks[i].content)
+      .run();
+
+    vectors.push({
+      id: chunkId,
+      values: embeddings[i],
+      metadata: {
+        client_id: doc.client_id,
+        course_id: doc.course_id,
+        document_id: doc.id,
+      },
+    });
+  }
+
+  await c.env.VECTORIZE.upsert(vectors);
+  await c.env.DB.prepare("UPDATE documents SET embedding_status = 'completed', chunk_count = ? WHERE id = ?")
+    .bind(chunks.length, doc.id)
+    .run();
+
+  return c.json({ ok: true, indexedChunks: chunks.length });
+});
+
+app.get('/api/files/:docId', async (c) => {
+  const user = c.get('user');
+  const docId = c.req.param('docId');
+  const doc = await c.env.DB.prepare(
+    'SELECT storage_provider, storage_key, name FROM documents WHERE id = ? AND client_id = ?',
+  )
+    .bind(docId, user.clientId)
+    .first<{ storage_provider: string; storage_key: string; name: string }>();
+  if (!doc) return c.json({ error: 'Not found' }, 404);
+
+  const obj = await getStorageObject(c.env, doc.storage_provider, doc.storage_key);
+  if (!obj) return c.json({ error: 'File missing in storage' }, 404);
+
+  return new Response(obj.body, {
+    headers: {
+      'Content-Type': obj.contentType,
+      'Content-Disposition': `inline; filename="${doc.name}"`,
+    },
+  });
+});
+
+app.delete('/api/documents/:id', async (c) => {
+  const user = c.get('user');
+  if (!['admin', 'teacher', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
+  const docId = c.req.param('id');
+  const doc = await c.env.DB.prepare('SELECT storage_provider, storage_key FROM documents WHERE id = ? AND client_id = ?')
+    .bind(docId, user.clientId)
+    .first<{ storage_provider: string; storage_key: string }>();
+  if (!doc) return c.json({ error: 'Not found' }, 404);
+
+  const { results: chunkRows } = await c.env.DB.prepare('SELECT id FROM document_chunks WHERE document_id = ?')
+    .bind(docId)
+    .all<{ id: string }>();
+  if (chunkRows.length > 0) {
+    await c.env.VECTORIZE.deleteByIds(chunkRows.map((r) => r.id));
+  }
+  await deleteStorageObject(c.env, doc.storage_provider, doc.storage_key);
+  await c.env.DB.prepare('DELETE FROM documents WHERE id = ?').bind(docId).run();
+  return c.json({ ok: true });
+});
+
+// ---------------------------------------------------------------------------
+// Course RAG Chat + Socratic Mode + Auto-Flagged Knowledge Gap Issues
+// ---------------------------------------------------------------------------
+app.get('/api/courses/:id/sessions', async (c) => {
+  const user = c.get('user');
+  const courseId = c.req.param('id');
+  const { results } = await c.env.DB.prepare(
+    'SELECT * FROM chat_sessions WHERE course_id = ? AND user_id = ? AND client_id = ? ORDER BY updated_at DESC LIMIT 15',
+  )
+    .bind(courseId, user.id, user.clientId)
+    .all();
+  return c.json({ sessions: results });
+});
+
+app.get('/api/sessions/:id/messages', async (c) => {
+  const user = c.get('user');
+  const sessionId = c.req.param('id');
+  const session = await c.env.DB.prepare('SELECT id FROM chat_sessions WHERE id = ? AND user_id = ?')
+    .bind(sessionId, user.id)
+    .first();
+  if (!session) return c.json({ error: 'Not found' }, 404);
+
+  const { results } = await c.env.DB.prepare(
+    'SELECT * FROM chat_messages WHERE session_id = ? ORDER BY created_at ASC',
+  )
+    .bind(sessionId)
+    .all();
+  return c.json({ messages: results });
+});
+
+app.post('/api/courses/:id/chat', async (c) => {
+  const user = c.get('user');
+  if (!user.clientId) return c.json({ error: 'Institution required' }, 400);
+  const courseId = c.req.param('id');
+  const body = await c.req.json<{ sessionId?: string; message: string; socraticOverride?: boolean }>();
+  if (!body.message?.trim()) return c.json({ error: 'message required' }, 400);
+
+  const course = await c.env.DB.prepare('SELECT id, title, socratic_mode FROM courses WHERE id = ? AND client_id = ?')
+    .bind(courseId, user.clientId)
+    .first<{ id: string; title: string; socratic_mode: number }>();
+  if (!course) return c.json({ error: 'Course not found' }, 404);
+
+  const settings = await c.env.DB.prepare('SELECT groq_api_key, groq_model_name FROM client_settings WHERE client_id = ?')
+    .bind(user.clientId)
+    .first<{ groq_api_key: string | null; groq_model_name: string }>();
+
+  let sessionId = body.sessionId;
+  if (!sessionId) {
+    sessionId = crypto.randomUUID();
+    await c.env.DB.prepare('INSERT INTO chat_sessions (id, client_id, course_id, user_id, title) VALUES (?, ?, ?, ?, ?)')
+      .bind(sessionId, user.clientId, courseId, user.id, body.message.trim().slice(0, 60))
+      .run();
+  }
+
+  await c.env.DB.prepare("INSERT INTO chat_messages (id, session_id, sender_type, content) VALUES (?, ?, 'user', ?)")
+    .bind(crypto.randomUUID(), sessionId, body.message.trim())
+    .run();
+
+  // Vectorize retrieval
+  const { matches } = await searchCourseVectors(c.env, body.message.trim(), user.clientId, courseId, 5);
+  const threshold = parseFloat(c.env.RAG_CONFIDENCE_THRESHOLD || '0.62');
+  const topScore = matches[0]?.score ?? 0;
+
+  let citations: RagCitation[] = [];
+  if (matches.length > 0) {
+    const placeholders = matches.map(() => '?').join(',');
+    const { results: chunkRows } = await c.env.DB.prepare(
+      `SELECT dc.id, dc.document_id, dc.page_label, dc.content, d.name as document_name
+       FROM document_chunks dc
+       JOIN documents d ON d.id = dc.document_id
+       WHERE dc.id IN (${placeholders})`,
+    )
+      .bind(...matches.map((m) => m.id))
+      .all<{ id: string; document_id: string; page_label: string | null; content: string; document_name: string }>();
+
+    const scoreMap = new Map(matches.map((m) => [m.id, m.score]));
+    citations = chunkRows.map((row) => ({
+      chunkId: row.id,
+      documentId: row.document_id,
+      documentName: row.document_name,
+      pageLabel: row.page_label,
+      score: scoreMap.get(row.id) ?? 0,
+      excerpt: row.content,
+    }));
+  }
+
+  const relevantCitations = citations.filter((ct) => ct.score >= threshold);
+  let assistantReply = '';
+  let autoIssueCode: string | null = null;
+
+  if (relevantCitations.length === 0) {
+    // Auto-create Knowledge Gap Issue instead of hallucinating!
+    const issueId = crypto.randomUUID();
+    autoIssueCode = `GAP-${Math.floor(100 + Math.random() * 900)}`;
+    await c.env.DB.prepare(
+      `INSERT INTO issues (id, code, client_id, course_id, created_by, source, status, title, context_body)
+       VALUES (?, ?, ?, ?, ?, 'auto_rag_gap', 'open', ?, ?)`,
+    )
+      .bind(
+        issueId,
+        autoIssueCode,
+        user.clientId,
+        courseId,
+        user.id,
+        `Missing syllabus coverage: ${body.message.trim().slice(0, 70)}`,
+        `Student question: "${body.message.trim()}"\nTop RAG similarity: ${(topScore * 100).toFixed(0)}% (below ${(threshold * 100).toFixed(0)}% threshold).`,
+      )
+      .run();
+
+    assistantReply = `I could not find a verified answer in **${course.title}**'s course materials (top match: ${(topScore * 100).toFixed(0)}%).\n\nTo avoid guessing, I automatically logged Knowledge Gap **#${autoIssueCode}** for your faculty so they can upload notes or provide a verified answer.`;
+  } else {
+    const useSocratic = body.socraticOverride ?? Boolean(course.socratic_mode);
+    const contextBlock = relevantCitations
+      .map((ct, idx) => `[${idx + 1}] (${ct.documentName}${ct.pageLabel ? `, ${ct.pageLabel}` : ''}): ${ct.excerpt}`)
+      .join('\n\n');
+
+    const systemPrompt = useSocratic
+      ? `You are EdAI in Socratic Tutor Mode for "${course.title}". Guide the student with targeted hints and exact source references from the context below—do NOT hand over the final homework answer directly. Cite sources like [1].\n\nContext:\n${contextBlock}`
+      : `You are EdAI, a strict grounded academic assistant for "${course.title}". Answer ONLY using the verified course context below. Cite sources like [1]. If something is missing, say so clearly.\n\nContext:\n${contextBlock}`;
+
+    assistantReply = await callServerLlm(c.env, settings?.groq_api_key, settings?.groq_model_name || c.env.DEFAULT_LLM_MODEL, [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: body.message.trim() },
+    ]);
+  }
+
+  const msgId = crypto.randomUUID();
+  await c.env.DB.prepare(
+    "INSERT INTO chat_messages (id, session_id, sender_type, content, citations_json, confidence_score) VALUES (?, ?, 'assistant', ?, ?, ?)",
+  )
+    .bind(msgId, sessionId, assistantReply, JSON.stringify(relevantCitations), topScore)
+    .run();
+  await c.env.DB.prepare("UPDATE chat_sessions SET updated_at = datetime('now') WHERE id = ?").bind(sessionId).run();
+
+  return c.json({
+    sessionId,
+    messageId: msgId,
+    reply: assistantReply,
+    citations: relevantCitations,
+    confidenceScore: topScore,
+    autoIssueCode,
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Issues (Auto-RAG Gaps, Student Flags, Teacher-Raised Issues) + 1-Click AI Polish
+// ---------------------------------------------------------------------------
+app.get('/api/issues', async (c) => {
+  const user = c.get('user');
+  const courseId = c.req.query('courseId');
+  const status = c.req.query('status');
+
+  let sql = `SELECT i.*, co.title as course_title, u.first_name || ' ' || u.last_name as creator_name
+             FROM issues i
+             JOIN courses co ON co.id = i.course_id
+             JOIN users u ON u.id = i.created_by
+             WHERE i.client_id = ?`;
+  const params: unknown[] = [user.clientId];
+
+  if (courseId) {
+    sql += ' AND i.course_id = ?';
+    params.push(courseId);
+  }
+  if (status) {
+    sql += ' AND i.status = ?';
+    params.push(status);
+  }
+  sql += ' ORDER BY i.created_at DESC';
+
+  const { results } = await c.env.DB.prepare(sql).bind(...params).all();
+  return c.json({ issues: results });
+});
+
+app.post('/api/issues', async (c) => {
+  const user = c.get('user');
+  if (!user.clientId) return c.json({ error: 'Institution required' }, 400);
+  const body = await c.req.json<{
+    courseId: string;
+    title: string;
+    contextBody: string;
+    source?: 'student_flag' | 'teacher_issue';
+  }>();
+
+  const id = crypto.randomUUID();
+  const source = user.role === 'teacher' || user.role === 'admin' ? body.source || 'teacher_issue' : 'student_flag';
+  const code = source === 'teacher_issue' ? `FAC-${Math.floor(100 + Math.random() * 900)}` : `ISS-${Math.floor(100 + Math.random() * 900)}`;
+
+  await c.env.DB.prepare(
+    `INSERT INTO issues (id, code, client_id, course_id, created_by, source, status, title, context_body)
+     VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?)`,
+  )
+    .bind(id, code, user.clientId, body.courseId, user.id, source, body.title.trim(), body.contextBody.trim())
+    .run();
+
+  return c.json({ id, code, source }, 201);
+});
+
+app.post('/api/issues/:id/polish', async (c) => {
+  const user = c.get('user');
+  if (!['admin', 'teacher', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
+  const issueId = c.req.param('id');
+  const body = await c.req.json<{ draftAnswer: string; indexToRag?: boolean }>();
+
+  const issue = await c.env.DB.prepare('SELECT * FROM issues WHERE id = ? AND client_id = ?')
+    .bind(issueId, user.clientId)
+    .first<{ id: string; code: string; course_id: string; client_id: string; title: string; context_body: string }>();
+  if (!issue) return c.json({ error: 'Issue not found' }, 404);
+
+  const settings = await c.env.DB.prepare('SELECT groq_api_key, groq_model_name FROM client_settings WHERE client_id = ?')
+    .bind(user.clientId)
+    .first<{ groq_api_key: string | null; groq_model_name: string }>();
+
+  const polished = await callServerLlm(c.env, settings?.groq_api_key, settings?.groq_model_name || c.env.DEFAULT_LLM_MODEL, [
+    {
+      role: 'system',
+      content:
+        'You are an academic curriculum editor. Rewrite the instructor draft into a clear, accurate, concise, student-friendly explanation ready to be added to official course notes.',
+    },
+    {
+      role: 'user',
+      content: `Issue: ${issue.title}\nContext: ${issue.context_body}\nInstructor Draft: ${body.draftAnswer}`,
+    },
+  ]);
+
+  let indexed = 0;
+  if (body.indexToRag !== false) {
+    const docId = crypto.randomUUID();
+    const chunkId = crypto.randomUUID();
+    const docName = `Faculty_Resolution_${issue.code}.md`;
+    const fullDoc = `# ${issue.title}\n\n${polished}`;
+    const [vec] = await embedTexts(c.env, [fullDoc]);
+
+    await c.env.DB.prepare(
+      "INSERT INTO documents (id, client_id, course_id, name, storage_provider, storage_key, mime_type, embedding_status, chunk_count) VALUES (?, ?, ?, ?, 'inline', ?, 'text/markdown', 'completed', 1)",
+    )
+      .bind(docId, issue.client_id, issue.course_id, docName, `inline/${docId}`)
+      .run();
+
+    await c.env.DB.prepare(
+      "INSERT INTO document_chunks (id, client_id, course_id, document_id, chunk_index, page_label, content) VALUES (?, ?, ?, ?, 0, ?, ?)",
+    )
+      .bind(chunkId, issue.client_id, issue.course_id, docId, `Issue ${issue.code}`, fullDoc)
+      .run();
+
+    await c.env.VECTORIZE.upsert([
+      {
+        id: chunkId,
+        values: vec,
+        metadata: { client_id: issue.client_id, course_id: issue.course_id, document_id: docId },
+      },
+    ]);
+    indexed = 1;
+  }
+
+  await c.env.DB.prepare(
+    "UPDATE issues SET resolution_answer = ?, resolved_by = ?, status = 'resolved', is_indexed_to_rag = ?, updated_at = datetime('now') WHERE id = ?",
+  )
+    .bind(polished, user.id, indexed, issue.id)
+    .run();
+
+  return c.json({ ok: true, polishedAnswer: polished, isIndexedToRag: Boolean(indexed) });
+});
+
+app.get('/api/issues/:id/comments', async (c) => {
+  const issueId = c.req.param('id');
+  const { results } = await c.env.DB.prepare(
+    `SELECT ic.*, u.first_name || ' ' || u.last_name as author_name
+     FROM issue_comments ic JOIN users u ON u.id = ic.user_id
+     WHERE ic.issue_id = ? ORDER BY ic.created_at ASC`,
+  )
+    .bind(issueId)
+    .all();
+  return c.json({ comments: results });
+});
+
+app.post('/api/issues/:id/comments', async (c) => {
+  const user = c.get('user');
+  const issueId = c.req.param('id');
+  const body = await c.req.json<{ content: string }>();
+  const id = crypto.randomUUID();
+  await c.env.DB.prepare('INSERT INTO issue_comments (id, issue_id, user_id, role, content) VALUES (?, ?, ?, ?, ?)')
+    .bind(id, issueId, user.id, user.role, body.content.trim())
+    .run();
+  return c.json({ id }, 201);
+});
+
+// ---------------------------------------------------------------------------
+// Campus OS: Attendance, Leaves, Quizzes, Reports, Notifications
+// ---------------------------------------------------------------------------
+app.get('/api/attendance', async (c) => {
+  const user = c.get('user');
+  const courseId = c.req.query('courseId');
+  const studentId = user.role === 'student' ? user.id : c.req.query('studentId');
+
+  let sql = `SELECT ar.*, co.title as course_title, u.first_name || ' ' || u.last_name as student_name
+             FROM attendance_records ar
+             JOIN courses co ON co.id = ar.course_id
+             JOIN users u ON u.id = ar.student_id
+             WHERE ar.client_id = ?`;
+  const params: unknown[] = [user.clientId];
+
+  if (courseId) {
+    sql += ' AND ar.course_id = ?';
+    params.push(courseId);
+  }
+  if (studentId) {
+    sql += ' AND ar.student_id = ?';
+    params.push(studentId);
+  }
+  sql += ' ORDER BY ar.attendance_date DESC LIMIT 100';
+
+  const { results } = await c.env.DB.prepare(sql).bind(...params).all();
+  return c.json({ records: results });
+});
+
+app.post('/api/attendance', async (c) => {
+  const user = c.get('user');
+  if (!['admin', 'teacher', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
+  const body = await c.req.json<{
+    courseId: string;
+    date: string;
+    entries: Array<{ studentId: string; status: 'present' | 'absent' | 'late' | 'excused'; note?: string }>;
+  }>();
+
+  for (const entry of body.entries) {
+    await c.env.DB.prepare(
+      `INSERT INTO attendance_records (id, client_id, course_id, student_id, marked_by, attendance_date, status, note)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(course_id, student_id, attendance_date) DO UPDATE SET
+         status = excluded.status, note = excluded.note, marked_by = excluded.marked_by`,
+    )
+      .bind(crypto.randomUUID(), user.clientId, body.courseId, entry.studentId, user.id, body.date, entry.status, entry.note ?? null)
+      .run();
+  }
+
+  return c.json({ ok: true, count: body.entries.length });
+});
+
+app.get('/api/leaves', async (c) => {
+  const user = c.get('user');
+  let sql = `SELECT lr.*, u.first_name || ' ' || u.last_name as student_name
+             FROM leave_requests lr JOIN users u ON u.id = lr.student_id
+             WHERE lr.client_id = ?`;
+  const params: unknown[] = [user.clientId];
+  if (user.role === 'student') {
+    sql += ' AND lr.student_id = ?';
+    params.push(user.id);
+  }
+  sql += ' ORDER BY lr.created_at DESC';
+  const { results } = await c.env.DB.prepare(sql).bind(...params).all();
+  return c.json({ leaves: results });
+});
+
+app.post('/api/leaves', async (c) => {
+  const user = c.get('user');
+  const body = await c.req.json<{ fromDate: string; toDate: string; leaveType: 'medical' | 'personal' | 'academic'; reason: string }>();
+  const id = crypto.randomUUID();
+  await c.env.DB.prepare(
+    'INSERT INTO leave_requests (id, client_id, student_id, from_date, to_date, leave_type, reason) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  )
+    .bind(id, user.clientId, user.id, body.fromDate, body.toDate, body.leaveType || 'medical', body.reason.trim())
+    .run();
+  return c.json({ id, status: 'pending' }, 201);
+});
+
+app.patch('/api/leaves/:id', async (c) => {
+  const user = c.get('user');
+  if (!['admin', 'teacher', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
+  const leaveId = c.req.param('id');
+  const body = await c.req.json<{ status: 'approved' | 'rejected'; reviewNote?: string }>();
+  await c.env.DB.prepare(
+    "UPDATE leave_requests SET status = ?, reviewed_by = ?, review_note = ?, updated_at = datetime('now') WHERE id = ? AND client_id = ?",
+  )
+    .bind(body.status, user.id, body.reviewNote ?? null, leaveId, user.clientId)
+    .run();
+  return c.json({ ok: true });
+});
+
+app.get('/api/courses/:id/quizzes', async (c) => {
+  const user = c.get('user');
+  const courseId = c.req.param('id');
+  const { results } = await c.env.DB.prepare(
+    'SELECT * FROM quizzes WHERE course_id = ? AND client_id = ? ORDER BY created_at DESC',
+  )
+    .bind(courseId, user.clientId)
+    .all();
+  return c.json({ quizzes: results });
+});
+
+app.post('/api/courses/:id/quizzes/generate', async (c) => {
+  const user = c.get('user');
+  if (!['admin', 'teacher', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
+  const courseId = c.req.param('id');
+  const body = await c.req.json<{ title: string; count?: number }>();
+
+  const { results: chunks } = await c.env.DB.prepare(
+    'SELECT content FROM document_chunks WHERE course_id = ? AND client_id = ? LIMIT 8',
+  )
+    .bind(courseId, user.clientId)
+    .all<{ content: string }>();
+
+  const settings = await c.env.DB.prepare('SELECT groq_api_key, groq_model_name FROM client_settings WHERE client_id = ?')
+    .bind(user.clientId)
+    .first<{ groq_api_key: string | null; groq_model_name: string }>();
+
+  const count = Math.min(10, Math.max(3, body.count ?? 5));
+  const contextText = chunks.map((ch) => ch.content).join('\n\n') || body.title;
+  const rawJson = await callServerLlm(c.env, settings?.groq_api_key, settings?.groq_model_name || c.env.DEFAULT_LLM_MODEL, [
+    {
+      role: 'system',
+      content: `Generate exactly ${count} multiple-choice questions strictly from the syllabus context. Return ONLY valid JSON array: [{"question":"...","options":["A","B","C","D"],"correctIndex":0,"explanation":"..."}]`,
+    },
+    { role: 'user', content: contextText },
+  ]);
+
+  const id = crypto.randomUUID();
+  await c.env.DB.prepare(
+    'INSERT INTO quizzes (id, client_id, course_id, created_by, title, questions_json, is_ai_generated) VALUES (?, ?, ?, ?, ?, ?, 1)',
+  )
+    .bind(id, user.clientId, courseId, user.id, body.title.trim(), rawJson)
+    .run();
+
+  return c.json({ id, title: body.title.trim(), questionsJson: rawJson }, 201);
+});
+
+app.post('/api/quizzes/:id/attempt', async (c) => {
+  const user = c.get('user');
+  const quizId = c.req.param('id');
+  const body = await c.req.json<{ answers: number[]; score: number; total: number }>();
+  const id = crypto.randomUUID();
+  await c.env.DB.prepare(
+    'INSERT INTO quiz_attempts (id, quiz_id, student_id, answers_json, score, total) VALUES (?, ?, ?, ?, ?, ?)',
+  )
+    .bind(id, quizId, user.id, JSON.stringify(body.answers), body.score, body.total)
+    .run();
+  return c.json({ id, score: body.score, total: body.total }, 201);
+});
+
+app.get('/api/reports/overview', async (c) => {
+  const user = c.get('user');
+  const clientId = user.clientId;
+  if (!clientId) return c.json({ overview: {} });
+
+  const [courses, docs, openIssues, pendingLeaves, attendanceStats, quizStats] = await Promise.all([
+    c.env.DB.prepare('SELECT COUNT(*) as total FROM courses WHERE client_id = ?').bind(clientId).first<{ total: number }>(),
+    c.env.DB.prepare('SELECT COUNT(*) as total FROM documents WHERE client_id = ?').bind(clientId).first<{ total: number }>(),
+    c.env.DB.prepare("SELECT COUNT(*) as total FROM issues WHERE client_id = ? AND status = 'open'").bind(clientId).first<{ total: number }>(),
+    c.env.DB.prepare("SELECT COUNT(*) as total FROM leave_requests WHERE client_id = ? AND status = 'pending'").bind(clientId).first<{ total: number }>(),
+    c.env.DB.prepare(
+      `SELECT
+        COUNT(*) as total_marks,
+        SUM(CASE WHEN status IN ('present', 'late', 'excused') THEN 1 ELSE 0 END) as attended
+       FROM attendance_records WHERE client_id = ? ${user.role === 'student' ? 'AND student_id = ?' : ''}`,
+    )
+      .bind(...(user.role === 'student' ? [clientId, user.id] : [clientId]))
+      .first<{ total_marks: number; attended: number }>(),
+    c.env.DB.prepare(
+      `SELECT COUNT(*) as attempts, AVG(CAST(score AS REAL) / NULLIF(total, 0) * 100) as avg_pct
+       FROM quiz_attempts qa JOIN quizzes q ON q.id = qa.quiz_id
+       WHERE q.client_id = ? ${user.role === 'student' ? 'AND qa.student_id = ?' : ''}`,
+    )
+      .bind(...(user.role === 'student' ? [clientId, user.id] : [clientId]))
+      .first<{ attempts: number; avg_pct: number | null }>(),
+  ]);
+
+  const attendancePct =
+    attendanceStats && attendanceStats.total_marks > 0
+      ? Math.round((attendanceStats.attended / attendanceStats.total_marks) * 100)
+      : 100;
+
+  return c.json({
+    overview: {
+      totalCourses: courses?.total ?? 0,
+      totalDocuments: docs?.total ?? 0,
+      openIssues: openIssues?.total ?? 0,
+      pendingLeaves: pendingLeaves?.total ?? 0,
+      attendancePercentage: attendancePct,
+      quizAttempts: quizStats?.attempts ?? 0,
+      quizAveragePercentage: Math.round(quizStats?.avg_pct ?? 0),
+    },
+  });
+});
+
+app.get('/api/notifications', async (c) => {
+  const user = c.get('user');
+  const { results } = await c.env.DB.prepare(
+    'SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 30',
+  )
+    .bind(user.id)
+    .all();
+  return c.json({ notifications: results });
+});
+
+export default app;
