@@ -115,7 +115,13 @@ export default class PilotSection extends Component {
     <footer class="edai-footer">
       <div class="edai-container edai-footer-inner">
         <div class="edai-footer-brand">
-          <span class="edai-brand-mark edai-brand-mark-sm">E</span>
+          <img
+            src="/favicon.svg"
+            alt="EdAI"
+            width="26"
+            height="26"
+            class="edai-brand-icon-sm"
+          />
           <span><strong>EdAI</strong> — Grounded Academic Intelligence &amp; Campus OS</span>
         </div>
         <div class="edai-footer-links">

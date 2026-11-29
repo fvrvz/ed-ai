@@ -94,6 +94,22 @@ body {
   min-width: 0;
 }
 
+.edai-brand-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  display: block;
+  flex-shrink: 0;
+}
+
+.edai-brand-icon-sm {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  display: block;
+  flex-shrink: 0;
+}
+
 .edai-brand-mark {
   width: 34px;
   height: 34px;
