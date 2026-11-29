@@ -52,7 +52,13 @@ export default class NavHeader extends Component {
       <div class="edai-container">
         <nav class="edai-nav" aria-label="Primary navigation">
           <a href="#top" class="edai-brand">
-            <span class="edai-brand-mark" aria-hidden="true">E</span>
+            <img
+              src="/favicon.svg"
+              alt="EdAI"
+              width="34"
+              height="34"
+              class="edai-brand-icon"
+            />
             <span class="edai-brand-name">EdAI</span>
             <span class="edai-brand-pill">Academic OS</span>
           </a>
