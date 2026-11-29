@@ -23,7 +23,7 @@
     },
     "web": {
       "output": "static",
-      "favicon": "./assets/expo.icon/Assets/vector/default.svg"
+      "favicon": "./assets/expo.icon/Assets/default.png"
     },
     "plugins": [
       "expo-router",

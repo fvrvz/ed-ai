@@ -1,46 +1,48 @@
-import Header from "@/components/Header";
-import { colors } from "@/styles/global";
-import { Ionicons } from "@expo/vector-icons";
-import { Tabs } from "expo-router";
+import React from 'react';
+import { Tabs } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { useTheme } from '../../../theme/tokens';
 
-export default function AdminLayout() {
+export default function AdminTabsLayout() {
+  const theme = useTheme();
   return (
     <Tabs
       screenOptions={{
-        header: () => <Header />,
+        headerShown: false,
+        tabBarActiveTintColor: theme.sage,
+        tabBarInactiveTintColor: theme.textSubtle,
         tabBarStyle: {
-          backgroundColor: colors.background,
-          borderTopColor: colors.primary,
+          backgroundColor: theme.tabBar,
+          borderTopColor: theme.border,
         },
-        tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.textSecondary,
       }}
     >
       <Tabs.Screen
         name="index"
         options={{
-          title: "Home",
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="home" size={size} color={color} />
-          ),
+          title: 'Overview',
+          tabBarIcon: ({ color, size }) => <Ionicons name="analytics-outline" size={size} color={String(color)} />,
         }}
       />
       <Tabs.Screen
         name="courses"
         options={{
-          title: "Courses",
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="book" size={size} color={color} />
-          ),
+          title: 'Courses',
+          tabBarIcon: ({ color, size }) => <Ionicons name="library-outline" size={size} color={String(color)} />,
         }}
       />
       <Tabs.Screen
-        name="analytics"
+        name="campus"
         options={{
-          title: "Analytics",
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="bar-chart" size={size} color={color} />
-          ),
+          title: 'Leaves & Attendance',
+          tabBarIcon: ({ color, size }) => <Ionicons name="calendar-outline" size={size} color={String(color)} />,
+        }}
+      />
+      <Tabs.Screen
+        name="settings"
+        options={{
+          title: 'Institution',
+          tabBarIcon: ({ color, size }) => <Ionicons name="settings-outline" size={size} color={String(color)} />,
         }}
       />
     </Tabs>

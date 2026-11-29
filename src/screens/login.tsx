@@ -1,136 +1,104 @@
-import AuthButton from "@/components/AuthButton";
-import AuthInput from "@/components/AuthInput";
-import { useAuth } from "@/hooks/useAuth";
-import { Image } from "expo-image";
-import { Link } from "expo-router";
-import { useState } from "react";
-import {
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import React, { useState } from 'react';
+import { Image, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { useAuth } from '../contexts/AuthContext';
+import { AppButton, AppInput, EditorialCard, ScreenContainer, StatusBadge } from '../components/ui/Primitives';
+import { RADII, SPACING, TYPOGRAPHY, useTheme } from '../theme/tokens';
 
 export default function LoginScreen() {
-  const { signInWithEmail } = useAuth();
-
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const { login } = useAuth();
+  const router = useRouter();
+  const theme = useTheme();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const handleLogin = async () => {
-    if (!email || !password) {
-      Alert.alert("Missing fields", "Please enter email and password");
-
+    setError(null);
+    if (!email.trim() || !password) {
+      setError('Please enter your institutional email and password.');
       return;
     }
-
+    setLoading(true);
     try {
-      setLoading(true);
-
-      await signInWithEmail(email.trim(), password);
-    } catch (error: any) {
-      Alert.alert("Login failed", error.message);
+      await login(email.trim(), password);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to sign in');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
-      <View style={styles.container}>
+    <ScreenContainer keyboardAware content-center>
+      <View style={styles.hero}>
         <Image
-          source={require("@/assets/expo.icon/Assets/vector/default-monochrome.svg")}
-          style={{
-            width: 100,
-            height: 100,
-            alignSelf: "center",
-            marginVertical: 24,
-          }}
+          source={require('../../assets/expo.icon/Assets/default.png')}
+          style={styles.logo}
+          resizeMode="contain"
         />
-        <View style={styles.header}>
-          <Text style={styles.title}>Welcome back</Text>
-
-          <Text style={styles.subtitle}>Login to continue</Text>
-        </View>
-
-        <View style={styles.form}>
-          <AuthInput
-            label="Email"
-            value={email}
-            onChangeText={setEmail}
-            autoCapitalize="none"
-            keyboardType="email-address"
-            autoComplete="email"
-            placeholder="john@example.com"
-          />
-
-          <AuthInput
-            label="Password"
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-            autoCapitalize="none"
-            autoComplete="password"
-            placeholder="••••••••"
-          />
-
-          <AuthButton title="Login" loading={loading} onPress={handleLogin} />
-          <Link href="/register" style={styles.link}>
-            Don't have an account? Sign up
-          </Link>
-        </View>
+        <StatusBadge label="Cloudflare D1 • Vectorize RAG" tone="sage" />
+        <Text style={[styles.title, { color: theme.text, fontFamily: TYPOGRAPHY.serif }]}>
+          Welcome back to EdAI
+        </Text>
+        <Text style={[styles.subtitle, { color: theme.textMuted }]}>
+          Course-locked AI study assistant, attendance, leaves &amp; campus operations.
+        </Text>
       </View>
-    </KeyboardAvoidingView>
+
+      <EditorialCard style={styles.card}>
+        <AppInput
+          label="Institutional Email"
+          placeholder="student@university.edu"
+          autoCapitalize="none"
+          keyboardType="email-address"
+          value={email}
+          onChangeText={setEmail}
+        />
+        <AppInput
+          label="Password"
+          placeholder="••••••••"
+          secureTextEntry
+          value={password}
+          onChangeText={setPassword}
+          error={error}
+        />
+        <AppButton label="Sign In to Campus" onPress={handleLogin} loading={loading} />
+        <AppButton
+          label="New student or faculty? Create account"
+          variant="ghost"
+          onPress={() => router.push('/(public)/register')}
+        />
+      </EditorialCard>
+    </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: {
-    flex: 1,
+  hero: {
+    alignItems: 'center',
+    gap: SPACING.sm,
+    marginTop: SPACING.lg,
+    marginBottom: SPACING.md,
   },
-
-  container: {
-    flex: 1,
-    marginTop: 80,
-    paddingHorizontal: 24,
-
-    justifyContent: "center",
-
-    backgroundColor: "#f8f8f8",
+  logo: {
+    width: 72,
+    height: 72,
+    borderRadius: RADII.lg,
+    marginBottom: SPACING.xs,
   },
-
-  header: {
-    marginBottom: 40,
-  },
-
   title: {
     fontSize: 32,
-    fontWeight: "700",
-
-    color: "#111",
+    textAlign: 'center',
   },
-
   subtitle: {
-    marginTop: 8,
-
-    fontSize: 16,
-
-    color: "#666",
+    fontSize: 14,
+    textAlign: 'center',
+    maxWidth: 320,
+    lineHeight: 20,
   },
-
-  form: {
-    gap: 18,
-  },
-
-  link: {
-    color: "#007AFF",
-    fontSize: 16,
-    fontWeight: "500",
+  card: {
+    gap: SPACING.md,
   },
 });
