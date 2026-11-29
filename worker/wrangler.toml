@@ -5,7 +5,7 @@ compatibility_date = "2026-05-01"
 [vars]
 STORAGE_PROVIDER = "tigris" # "tigris" | "r2"
 TIGRIS_ENDPOINT = "https://t3.storage.dev"
-TIGRIS_BUCKET = "profilease-media"
+TIGRIS_BUCKET = "edai"
 TIGRIS_REGION = "auto"
 DEFAULT_LLM_MODEL = "llama-3.3-70b-versatile"
 RAG_CONFIDENCE_THRESHOLD = "0.62"
