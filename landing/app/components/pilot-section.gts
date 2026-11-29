@@ -116,7 +116,7 @@ export default class PilotSection extends Component {
       <div class="edai-container edai-footer-inner">
         <div class="edai-footer-brand">
           <img
-            src="/favicon.svg"
+            src="/favicon.svg?v=2"
             alt="EdAI"
             width="26"
             height="26"
