@@ -1,22 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@contexts/AuthContext';
+import { useToast } from '@contexts/ToastContext';
 import { api } from '@lib/api-client';
-import {
-  AppInput,
-  EditorialCard,
-  ScreenContainer,
-  SectionHeading,
-  StatusBadge,
-} from '@ui/Primitives';
+import { AppInput, EditorialCard, ScreenContainer, StatusBadge } from '@ui/Primitives';
 import { NativeActionButton, NativeSwitch } from '@ui/NativeControls';
+import { ScreenHeader } from '@ui/ScreenHeader';
 import { ProfileAppearanceSection } from '@components/settings/ProfileAppearanceSection';
 import { SPACING, useTheme } from '@theme/tokens';
 
-export default function AdminSettingsScreen() {
+export default function SettingsScreen() {
   const { isAdmin, isSuperAdmin } = useAuth();
+  const { showToast } = useToast();
   const canManageInstitution = isAdmin || isSuperAdmin;
   const theme = useTheme();
   const queryClient = useQueryClient();
@@ -55,14 +52,21 @@ export default function AdminSettingsScreen() {
   }, [settingsQuery.data]);
 
   const handleSaveInstitution = async () => {
-    if (!instName.trim()) return;
+    if (!instName.trim()) {
+      showToast({ type: 'error', title: 'Institution name is required' });
+      return;
+    }
     setSavingInst(true);
     try {
       await api.updateInstitution(instName.trim());
       queryClient.invalidateQueries({ queryKey: ['institution'] });
-      Alert.alert('Saved', 'Institution details updated.');
+      showToast({ type: 'success', title: 'Institution updated' });
     } catch (err) {
-      Alert.alert('Error', err instanceof Error ? err.message : 'Failed to update institution');
+      showToast({
+        type: 'error',
+        title: 'Update failed',
+        message: err instanceof Error ? err.message : 'Could not update institution',
+      });
     } finally {
       setSavingInst(false);
     }
@@ -78,9 +82,13 @@ export default function AdminSettingsScreen() {
       });
       setGroqKey('');
       queryClient.invalidateQueries({ queryKey: ['settings'] });
-      Alert.alert('Saved', 'AI provider settings updated.');
+      showToast({ type: 'success', title: 'AI provider settings saved' });
     } catch (err) {
-      Alert.alert('Error', err instanceof Error ? err.message : 'Failed to save settings');
+      showToast({
+        type: 'error',
+        title: 'Save failed',
+        message: err instanceof Error ? err.message : 'Could not save settings',
+      });
     } finally {
       setSavingAi(false);
     }
@@ -88,12 +96,12 @@ export default function AdminSettingsScreen() {
 
   return (
     <ScreenContainer keyboardAware>
-      <SectionHeading
+      <ScreenHeader
         title="Settings"
         subtitle={
           canManageInstitution
-            ? 'Profile, appearance, institution details, and AI configuration.'
-            : 'Manage your profile, appearance, and account session.'
+            ? 'Profile, theme, institution, and AI provider'
+            : 'Profile, theme, and account'
         }
       />
 

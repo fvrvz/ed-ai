@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from '@contexts/AuthContext';
 import { ThemeProvider } from '@contexts/ThemeContext';
+import { ToastProvider } from '@contexts/ToastContext';
 import { useTheme } from '@theme/tokens';
 
 const queryClient = new QueryClient({
@@ -54,9 +55,11 @@ export default function RootLayout() {
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <AuthProvider>
-          <ThemedRoot />
-        </AuthProvider>
+        <ToastProvider>
+          <AuthProvider>
+            <ThemedRoot />
+          </AuthProvider>
+        </ToastProvider>
       </ThemeProvider>
     </QueryClientProvider>
   );

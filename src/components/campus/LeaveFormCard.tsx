@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useToast } from '@contexts/ToastContext';
 import { AppInput, EditorialCard } from '@ui/Primitives';
 import { NativeActionButton } from '@ui/NativeControls';
 import { RADII, SPACING, useTheme } from '@theme/tokens';
@@ -19,6 +20,7 @@ interface LeaveFormCardProps {
 
 export function LeaveFormCard({ onSubmitLeave }: LeaveFormCardProps) {
   const theme = useTheme();
+  const { showToast } = useToast();
   const [leaveType, setLeaveType] = useState<LeaveType>('personal');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
@@ -27,7 +29,7 @@ export function LeaveFormCard({ onSubmitLeave }: LeaveFormCardProps) {
 
   const handleSubmit = async () => {
     if (!fromDate.trim() || !toDate.trim() || !reason.trim()) {
-      Alert.alert('Missing Details', 'Enter dates and reason for leave.');
+      showToast({ type: 'error', title: 'Missing details', message: 'Enter dates and reason for leave.' });
       return;
     }
     setBusy(true);
@@ -41,9 +43,12 @@ export function LeaveFormCard({ onSubmitLeave }: LeaveFormCardProps) {
       setFromDate('');
       setToDate('');
       setReason('');
-      Alert.alert('Submitted', 'Your leave request has been sent to faculty.');
     } catch (err) {
-      Alert.alert('Error', err instanceof Error ? err.message : 'Failed to submit leave');
+      showToast({
+        type: 'error',
+        title: 'Submit failed',
+        message: err instanceof Error ? err.message : 'Failed to submit leave',
+      });
     } finally {
       setBusy(false);
     }

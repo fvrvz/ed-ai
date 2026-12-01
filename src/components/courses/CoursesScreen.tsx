@@ -7,11 +7,15 @@ import { useAuth } from '@contexts/AuthContext';
 import { api } from '@lib/api-client';
 import { EditorialCard, ScreenContainer, SectionHeading, StatusBadge } from '@ui/Primitives';
 import { NativeActionButton } from '@ui/NativeControls';
+import { ListSkeleton } from '@ui/Skeleton';
 import { CourseFormCard } from '@components/courses/CourseFormCard';
+import { UserMenuButton } from '@components/navigation/UserMenuButton';
+import { useToast } from '@contexts/ToastContext';
 import { RADII, SPACING, useTheme } from '@theme/tokens';
 
 export const CoursesScreen: React.FC = () => {
   const { isAdmin, isTeacher, isSuperAdmin } = useAuth();
+  const { showToast } = useToast();
   const theme = useTheme();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -30,6 +34,7 @@ export const CoursesScreen: React.FC = () => {
   }) => {
     await api.createCourse({ ...payload, isPublished: true });
     setShowCreate(false);
+    showToast({ type: 'success', title: 'Course created' });
     queryClient.invalidateQueries({ queryKey: ['courses'] });
     queryClient.invalidateQueries({ queryKey: ['reports-overview'] });
   };
@@ -45,21 +50,24 @@ export const CoursesScreen: React.FC = () => {
             subtitle="Open a course for study assistant, notes, quizzes, and Q&A."
           />
         </View>
-        {isStaff ? (
-          <View style={styles.newBtnWrap}>
-            <NativeActionButton
-              title={showCreate ? 'Close' : '+ New'}
-              variant="secondary"
-              onPress={() => setShowCreate((prev) => !prev)}
-            />
-          </View>
-        ) : null}
+        <View style={styles.headerActions}>
+          {isStaff ? (
+            <View style={styles.newBtnWrap}>
+              <NativeActionButton
+                title={showCreate ? 'Close' : '+ New'}
+                variant="secondary"
+                onPress={() => setShowCreate((prev) => !prev)}
+              />
+            </View>
+          ) : null}
+          <UserMenuButton />
+        </View>
       </View>
 
       {isStaff && showCreate ? <CourseFormCard onCreate={handleCreate} /> : null}
 
       {isLoading ? (
-        <Text style={[styles.emptyText, { color: theme.textMuted }]}>Loading courses…</Text>
+        <ListSkeleton rows={4} />
       ) : courses.length === 0 ? (
         <EditorialCard style={styles.emptyCard}>
           <Ionicons name="library-outline" size={26} color={theme.textSubtle} />
@@ -117,8 +125,13 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: SPACING.sm,
   },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
   newBtnWrap: {
-    width: 96,
+    width: 84,
   },
   groupedCard: {
     padding: 0,
