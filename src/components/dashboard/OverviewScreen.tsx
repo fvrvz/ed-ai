@@ -9,7 +9,8 @@ import { EditorialCard, ScreenContainer } from '@ui/Primitives';
 import { FadeInView } from '@ui/Motion';
 import { MetricGridSkeleton } from '@ui/Skeleton';
 import { MetricTile } from '@components/dashboard/MetricTile';
-import { BarChartCard } from '@components/analytics/BarChartCard';
+import { VerticalBarChartCard } from '@components/analytics/VerticalBarChartCard';
+import { LineAreaChartCard } from '@components/analytics/LineAreaChartCard';
 import { InstitutionDashboardSection } from '@components/analytics/InstitutionDashboardSection';
 import { UserMenuButton } from '@components/navigation/UserMenuButton';
 import { RADII, SPACING, useTheme } from '@theme/tokens';
@@ -208,35 +209,44 @@ export const OverviewScreen: React.FC = () => {
         </FadeInView>
       ) : (
         <FadeInView delay={120}>
-          <BarChartCard
-            title="Your Learning Progress"
-            subtitle="Tap any bar to inspect details"
-            data={[
-              {
-                label: 'Attendance Rate',
-                value: attendance,
-                maxValue: 100,
-                color: theme.sage,
-                suffix: '%',
-                detail: `${attendance}% attendance recorded across your classes`,
-              },
-              {
-                label: 'Quiz Average',
-                value: ov?.quizAveragePercentage ?? 0,
-                maxValue: 100,
-                color: theme.terracotta,
-                suffix: '%',
-                detail: `${ov?.quizAveragePercentage ?? 0}% average across completed quizzes`,
-              },
-              {
-                label: 'Active Courses',
-                value: ov?.totalCourses ?? 0,
-                maxValue: Math.max(5, ov?.totalCourses ?? 1),
-                color: theme.amber,
-                detail: `${ov?.totalCourses ?? 0} published courses available`,
-              },
-            ]}
-          />
+          <View style={{ gap: SPACING.md }}>
+            <VerticalBarChartCard
+              title="Academic Snapshot"
+              subtitle="Tap a column to inspect"
+              data={[
+                { label: 'Attend', value: attendance, maxValue: 100, color: theme.sage, suffix: '%' },
+                {
+                  label: 'Quiz Avg',
+                  value: ov?.quizAveragePercentage ?? 0,
+                  maxValue: 100,
+                  color: theme.terracotta,
+                  suffix: '%',
+                },
+                {
+                  label: 'Courses',
+                  value: ov?.totalCourses ?? 0,
+                  maxValue: Math.max(5, ov?.totalCourses ?? 1),
+                  color: theme.amber,
+                },
+                {
+                  label: 'Issues',
+                  value: ov?.openIssues ?? 0,
+                  maxValue: Math.max(5, ov?.openIssues ?? 1),
+                  color: theme.danger,
+                },
+              ]}
+            />
+            <LineAreaChartCard
+              title="Performance Curve"
+              subtitle="Attendance vs. Quiz readiness"
+              color={theme.terracotta}
+              points={[
+                { label: 'Attend', value: attendance, suffix: '%' },
+                { label: 'Quiz', value: ov?.quizAveragePercentage ?? 0, suffix: '%' },
+                { label: 'Courses', value: Math.min(100, (ov?.totalCourses ?? 0) * 20), suffix: '%' },
+              ]}
+            />
+          </View>
         </FadeInView>
       )}
 
