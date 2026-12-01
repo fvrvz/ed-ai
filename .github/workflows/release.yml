@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       platform:
-        description: Target platform (all, ios, android)
+        description: Target platform (android, ios, all)
         required: true
-        default: all
+        default: android
 
 jobs:
   deploy-worker:
@@ -53,5 +53,5 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Trigger EAS Production Build (Android AAB + iOS IPA)
-        run: eas build --platform ${{ github.event.inputs.platform || 'all' }} --profile production --non-interactive --no-wait
+      - name: Trigger EAS Production Build (Android AAB)
+        run: eas build --platform ${{ github.event.inputs.platform || 'android' }} --profile production --non-interactive --no-wait
