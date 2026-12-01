@@ -6,6 +6,11 @@ import { deleteStorageObject, getStorageObject, putStorageObject } from './lib/s
 import { sendEdaiEmail } from './lib/email';
 import { sendExpoPush } from './lib/push';
 import { callServerLlm, embedTexts, searchCourseVectors, type RagCitation } from './lib/rag';
+import {
+  buildInstitutionExport,
+  runSubscriptionLifecycleCron,
+  syncAndGetInstitutionSubscription,
+} from './lib/subscription';
 
 function generateTempPassword(length = 12): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
@@ -189,7 +194,8 @@ app.post('/api/auth/login', async (c) => {
     mustResetPassword: Boolean(row.must_reset_password),
   };
   const token = await signJwt(authUser, c.env.JWT_SECRET);
-  return c.json({ token, user: authUser });
+  const institutionSubscription = await syncAndGetInstitutionSubscription(c.env.DB, row.client_id);
+  return c.json({ token, user: authUser, institutionSubscription });
 });
 
 app.post('/api/auth/forgot-password', async (c) => {
@@ -276,6 +282,27 @@ app.use('/api/*', async (c, next) => {
   if (!user) return c.json({ error: 'Invalid or expired token' }, 401);
 
   c.set('user', user);
+
+  const allowWhenDisabled =
+    c.req.path === '/api/auth/me' ||
+    c.req.path === '/api/auth/change-password' ||
+    c.req.path.startsWith('/api/institution/subscription') ||
+    c.req.path === '/api/institution/export';
+
+  if (user.role !== 'super_admin' && user.clientId && !allowWhenDisabled) {
+    const sub = await syncAndGetInstitutionSubscription(c.env.DB, user.clientId);
+    if (sub && !sub.isActive) {
+      return c.json(
+        {
+          error: 'Please purchase an active subscription to continue using EdAI.',
+          code: 'SUBSCRIPTION_REQUIRED',
+          institutionSubscription: sub,
+        },
+        402,
+      );
+    }
+  }
+
   return next();
 });
 
@@ -301,6 +328,7 @@ app.get('/api/auth/me', async (c) => {
     }>();
   if (!row) return c.json({ error: 'User not found' }, 404);
   const delegatedPermissions = await getUserDelegatedPermissions(c.env.DB, row.id, row.client_id);
+  const institutionSubscription = await syncAndGetInstitutionSubscription(c.env.DB, row.client_id);
   return c.json({
     user: {
       id: row.id,
@@ -317,6 +345,7 @@ app.get('/api/auth/me', async (c) => {
       delegatedPermissions,
       mustResetPassword: Boolean(row.must_reset_password),
     },
+    institutionSubscription,
   });
 });
 
@@ -494,7 +523,12 @@ app.post('/api/clients', async (c) => {
 
   const id = crypto.randomUUID();
   const code = body.code.trim().toUpperCase();
-  await c.env.DB.prepare('INSERT INTO clients (id, name, code) VALUES (?, ?, ?)').bind(id, body.name.trim(), code).run();
+  await c.env.DB.prepare(
+    `INSERT INTO clients (id, name, code, subscription_status, subscription_plan, trial_ends_at)
+     VALUES (?, ?, ?, 'trial', 'trial', datetime('now', '+14 days'))`,
+  )
+    .bind(id, body.name.trim(), code)
+    .run();
   await c.env.DB.prepare('INSERT INTO client_settings (id, client_id) VALUES (?, ?)').bind(crypto.randomUUID(), id).run();
 
   let adminTempPassword: string | undefined;
@@ -525,6 +559,122 @@ app.post('/api/clients', async (c) => {
   }
 
   return c.json({ id, name: body.name.trim(), code, adminTempPassword }, 201);
+});
+
+app.patch('/api/clients/:id/subscription', async (c) => {
+  const user = c.get('user');
+  if (user.role !== 'super_admin') return c.json({ error: 'Forbidden' }, 403);
+  const clientId = c.req.param('id');
+  const body = await c.req.json<{
+    action: 'activate_yearly' | 'extend_trial' | 'disable';
+    plan?: 'starter_yearly' | 'campus_yearly' | 'enterprise_yearly';
+    days?: number;
+  }>();
+
+  const existing = await c.env.DB.prepare('SELECT id, name FROM clients WHERE id = ?')
+    .bind(clientId)
+    .first<{ id: string; name: string }>();
+  if (!existing) return c.json({ error: 'Institution not found' }, 404);
+
+  if (body.action === 'activate_yearly') {
+    const plan = body.plan || 'campus_yearly';
+    await c.env.DB.prepare(
+      `UPDATE clients
+       SET is_active = 1,
+           subscription_status = 'active',
+           subscription_plan = ?,
+           subscription_ends_at = datetime('now', '+365 days'),
+           disabled_at = NULL,
+           deletion_scheduled_at = NULL,
+           final_export_emailed_at = NULL,
+           updated_at = datetime('now')
+       WHERE id = ?`,
+    )
+      .bind(plan, clientId)
+      .run();
+  } else if (body.action === 'extend_trial') {
+    const days = Math.max(1, Math.min(90, body.days || 14));
+    await c.env.DB.prepare(
+      `UPDATE clients
+       SET is_active = 1,
+           subscription_status = 'trial',
+           subscription_plan = 'trial',
+           trial_ends_at = datetime('now', '+' || ? || ' days'),
+           disabled_at = NULL,
+           deletion_scheduled_at = NULL,
+           final_export_emailed_at = NULL,
+           updated_at = datetime('now')
+       WHERE id = ?`,
+    )
+      .bind(days, clientId)
+      .run();
+  } else if (body.action === 'disable') {
+    await c.env.DB.prepare(
+      `UPDATE clients
+       SET is_active = 0,
+           subscription_status = 'expired',
+           disabled_at = COALESCE(disabled_at, datetime('now')),
+           deletion_scheduled_at = COALESCE(deletion_scheduled_at, datetime('now', '+60 days')),
+           updated_at = datetime('now')
+       WHERE id = ?`,
+    )
+      .bind(clientId)
+      .run();
+  } else {
+    return c.json({ error: 'Invalid subscription action' }, 400);
+  }
+
+  const subscription = await syncAndGetInstitutionSubscription(c.env.DB, clientId);
+  return c.json({ ok: true, subscription });
+});
+
+app.post('/api/clients/lifecycle/run', async (c) => {
+  const user = c.get('user');
+  if (user.role !== 'super_admin') return c.json({ error: 'Forbidden' }, 403);
+  const summary = await runSubscriptionLifecycleCron(c.env);
+  return c.json({ ok: true, summary });
+});
+
+app.get('/api/institution/subscription', async (c) => {
+  const user = c.get('user');
+  const targetClientId = user.role === 'super_admin' ? c.req.query('clientId') || user.clientId : user.clientId;
+  if (!targetClientId) return c.json({ error: 'clientId required' }, 400);
+  const subscription = await syncAndGetInstitutionSubscription(c.env.DB, targetClientId);
+  if (!subscription) return c.json({ error: 'Institution not found' }, 404);
+  return c.json({ subscription });
+});
+
+app.post('/api/institution/subscription/request', async (c) => {
+  const user = c.get('user');
+  if (!['admin', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
+  if (!user.clientId) return c.json({ error: 'clientId required' }, 400);
+  const body: { plan?: string; contactEmail?: string; notes?: string } = await c.req
+    .json<{ plan?: string; contactEmail?: string; notes?: string }>()
+    .catch(() => ({}));
+  const sub = await syncAndGetInstitutionSubscription(c.env.DB, user.clientId);
+
+  const { results: superAdmins } = await c.env.DB.prepare(
+    `SELECT email FROM users WHERE role = 'super_admin' AND is_active = 1`,
+  ).all<{ email: string }>();
+
+  for (const sa of superAdmins) {
+    await sendEdaiEmail(c.env, {
+      to: sa.email,
+      subject: `Subscription Request: ${sub?.institutionName || user.clientId} (${body.plan || 'campus_yearly'})`,
+      text: `Institution: ${sub?.institutionName || user.clientId} (${sub?.institutionCode || ''})\nRequested By: ${user.firstName} ${user.lastName} <${user.email}>\nPlan: ${body.plan || 'campus_yearly'}\nContact Email: ${body.contactEmail || user.email}\nNotes: ${body.notes || 'None'}`,
+    });
+  }
+
+  return c.json({ ok: true, message: 'Subscription activation request sent. Our team will activate your yearly plan shortly.' });
+});
+
+app.get('/api/institution/export', async (c) => {
+  const user = c.get('user');
+  if (!['admin', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
+  const targetClientId = user.role === 'super_admin' ? c.req.query('clientId') || user.clientId : user.clientId;
+  if (!targetClientId) return c.json({ error: 'clientId required' }, 400);
+  const exportData = await buildInstitutionExport(c.env.DB, targetClientId);
+  return c.json(exportData);
 });
 
 app.get('/api/institution', async (c) => {
@@ -2010,4 +2160,9 @@ app.get('/api/notifications', async (c) => {
   return c.json({ notifications: results });
 });
 
-export default app;
+export default {
+  fetch: app.fetch,
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
+    ctx.waitUntil(runSubscriptionLifecycleCron(env));
+  },
+};

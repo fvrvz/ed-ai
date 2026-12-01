@@ -31,3 +31,6 @@ binding = "AI"
 # [[r2_buckets]]
 # binding = "DOCS_BUCKET"
 # bucket_name = "edai-documents"
+
+[triggers]
+crons = ["0 2 * * *"]
