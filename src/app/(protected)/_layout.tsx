@@ -28,8 +28,17 @@ export default function ProtectedLayout() {
       <Stack.Protected guard={!mustReset}>
         <Stack.Screen name="settings" />
       </Stack.Protected>
+      <Stack.Protected guard={!mustReset}>
+        <Stack.Screen name="profile" />
+      </Stack.Protected>
       <Stack.Protected guard={!mustReset && (isAdmin || isTeacher || isSuperAdmin)}>
         <Stack.Screen name="people" />
+      </Stack.Protected>
+      <Stack.Protected guard={!mustReset && (isAdmin || isSuperAdmin)}>
+        <Stack.Screen name="organization" />
+      </Stack.Protected>
+      <Stack.Protected guard={!mustReset && (isAdmin || isTeacher || isSuperAdmin)}>
+        <Stack.Screen name="audit-logs" />
       </Stack.Protected>
     </Stack>
   );

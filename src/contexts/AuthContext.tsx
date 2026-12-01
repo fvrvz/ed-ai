@@ -19,6 +19,8 @@ interface AuthContextValue {
     role?: UserRole;
   }) => Promise<void>;
   changePassword: (payload: { currentPassword?: string; newPassword: string }) => Promise<void>;
+  refreshUser: () => Promise<void>;
+  hasPermission: (perm: string) => boolean;
   logout: () => Promise<void>;
 }
 
@@ -70,6 +72,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(res.user);
   };
 
+  const refreshUser = async () => {
+    const { user: me } = await api.me();
+    setUser(me);
+  };
+
+  const hasPermission = (perm: string) => {
+    if (user?.role === 'admin' || user?.role === 'super_admin') return true;
+    return Boolean(user?.delegatedPermissions?.includes(perm));
+  };
+
   const logout = async () => {
     await setStoredToken(null);
     setUser(null);
@@ -89,6 +101,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         login,
         register,
         changePassword,
+        refreshUser,
+        hasPermission,
         logout,
       }}
     >

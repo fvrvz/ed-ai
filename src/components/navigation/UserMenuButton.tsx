@@ -1,14 +1,15 @@
 import React, { useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@contexts/AuthContext';
+import { api } from '@lib/api-client';
 import { StatusBadge } from '@ui/Primitives';
 import { RADII, SPACING, useTheme } from '@theme/tokens';
 
 export function UserMenuButton() {
-  const { user, isAdmin, isTeacher, isSuperAdmin, logout } = useAuth();
+  const { user, isAdmin, isTeacher, isSuperAdmin, hasPermission, logout } = useAuth();
   const theme = useTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -17,6 +18,7 @@ export function UserMenuButton() {
   const isStaff = isAdmin || isTeacher || isSuperAdmin;
   const initials = (user?.firstName?.[0] || 'E').toUpperCase();
   const fullName = [user?.firstName, user?.lastName].filter(Boolean).join(' ') || 'EdAI User';
+  const avatarUri = api.resolveAssetUrl(user?.avatarUrl);
 
   const navigateTo = (route: string) => {
     setOpen(false);
@@ -34,7 +36,11 @@ export function UserMenuButton() {
           pressed && { opacity: 0.8 },
         ]}
       >
-        <Text style={[styles.avatarText, { color: theme.sage }]}>{initials}</Text>
+        {avatarUri ? (
+          <Image source={{ uri: avatarUri }} style={styles.avatarImg} />
+        ) : (
+          <Text style={[styles.avatarText, { color: theme.sage }]}>{initials}</Text>
+        )}
       </Pressable>
 
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
@@ -68,6 +74,15 @@ export function UserMenuButton() {
             <View style={[styles.divider, { backgroundColor: theme.border }]} />
 
             <Pressable
+              onPress={() => navigateTo('/(protected)/profile')}
+              style={({ pressed }) => [styles.menuItem, pressed && { backgroundColor: theme.bgElevated }]}
+            >
+              <Ionicons name="person-circle-outline" size={18} color={theme.text} />
+              <Text style={[styles.menuLabel, { color: theme.text }]}>Profile &amp; Photo</Text>
+              <Ionicons name="chevron-forward" size={16} color={theme.textSubtle} />
+            </Pressable>
+
+            <Pressable
               onPress={() => navigateTo('/(protected)/settings')}
               style={({ pressed }) => [styles.menuItem, pressed && { backgroundColor: theme.bgElevated }]}
             >
@@ -85,6 +100,28 @@ export function UserMenuButton() {
                 <Text style={[styles.menuLabel, { color: theme.text }]}>
                   {isAdmin || isSuperAdmin ? 'People & Onboarding' : 'Students'}
                 </Text>
+                <Ionicons name="chevron-forward" size={16} color={theme.textSubtle} />
+              </Pressable>
+            ) : null}
+
+            {isAdmin || isSuperAdmin ? (
+              <Pressable
+                onPress={() => navigateTo('/(protected)/organization')}
+                style={({ pressed }) => [styles.menuItem, pressed && { backgroundColor: theme.bgElevated }]}
+              >
+                <Ionicons name="git-network-outline" size={18} color={theme.text} />
+                <Text style={[styles.menuLabel, { color: theme.text }]}>Organization &amp; Heads</Text>
+                <Ionicons name="chevron-forward" size={16} color={theme.textSubtle} />
+              </Pressable>
+            ) : null}
+
+            {hasPermission('view_audit_logs') ? (
+              <Pressable
+                onPress={() => navigateTo('/(protected)/audit-logs')}
+                style={({ pressed }) => [styles.menuItem, pressed && { backgroundColor: theme.bgElevated }]}
+              >
+                <Ionicons name="time-outline" size={18} color={theme.text} />
+                <Text style={[styles.menuLabel, { color: theme.text }]}>Audit History</Text>
                 <Ionicons name="chevron-forward" size={16} color={theme.textSubtle} />
               </Pressable>
             ) : null}
@@ -116,6 +153,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  avatarImg: {
+    width: '100%',
+    height: '100%',
   },
   avatarText: {
     fontSize: 15,

@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+
+jobs:
+  mobile-and-worker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install mobile dependencies
+        run: npm ci
+
+      - name: TypeScript check (Mobile)
+        run: npx tsc --noEmit
+
+      - name: Install Worker dependencies
+        working-directory: worker
+        run: npm ci
+
+      - name: TypeScript check (Worker)
+        working-directory: worker
+        run: npx tsc --noEmit

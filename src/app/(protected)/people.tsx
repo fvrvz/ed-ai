@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@contexts/AuthContext';
@@ -17,9 +17,10 @@ import { ListSkeleton } from '@ui/Skeleton';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@theme/tokens';
 
 export default function PeopleDirectoryScreen() {
-  const { isAdmin, isSuperAdmin } = useAuth();
+  const { user, isAdmin, isSuperAdmin, hasPermission } = useAuth();
   const { showToast } = useToast();
   const canManageInstitution = isAdmin || isSuperAdmin;
+  const canToggleStatus = canManageInstitution || hasPermission('manage_student_status');
   const theme = useTheme();
   const queryClient = useQueryClient();
 
@@ -79,6 +80,48 @@ export default function PeopleDirectoryScreen() {
     await Share.share({
       message: `Your EdAI ${createdCreds.role} account is ready.\nEmail: ${createdCreds.email}\nTemporary Password: ${createdCreds.temporaryPassword}\nYou will be asked to set a new password on your first sign-in.`,
     });
+  };
+
+  const handleToggleStatus = async (targetId: string, nextActive: boolean) => {
+    try {
+      await api.setUserStatus(targetId, nextActive);
+      queryClient.invalidateQueries({ queryKey: ['users'] });
+      queryClient.invalidateQueries({ queryKey: ['institution-analytics'] });
+      showToast({
+        type: 'success',
+        title: nextActive ? 'Member activated' : 'Member disabled',
+      });
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Action failed',
+        message: err instanceof Error ? err.message : 'Could not update status',
+      });
+    }
+  };
+
+  const handleDeleteMember = (targetId: string, label: string) => {
+    Alert.alert('Remove Member', `Permanently delete ${label}? This action is logged.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await api.deleteUser(targetId);
+            queryClient.invalidateQueries({ queryKey: ['users'] });
+            queryClient.invalidateQueries({ queryKey: ['institution-analytics'] });
+            showToast({ type: 'success', title: 'Member removed' });
+          } catch (err) {
+            showToast({
+              type: 'error',
+              title: 'Delete failed',
+              message: err instanceof Error ? err.message : 'Could not delete member',
+            });
+          }
+        },
+      },
+    ]);
   };
 
   const roleChoices: UserRole[] = canManageInstitution ? ['student', 'teacher'] : ['student'];
@@ -196,7 +239,34 @@ export default function PeopleDirectoryScreen() {
                 </Text>
                 <Text style={[styles.memberEmail, { color: theme.textMuted }]}>{u.email}</Text>
               </View>
-              <StatusBadge label={u.role} tone="sage" />
+              <View style={styles.memberActions}>
+                <StatusBadge
+                  label={u.is_active ? u.role : `${u.role} · disabled`}
+                  tone={u.is_active ? 'sage' : 'danger'}
+                />
+                {canToggleStatus && u.id !== user?.id && (canManageInstitution || u.role === 'student') ? (
+                  <View style={styles.iconActions}>
+                    <Pressable
+                      onPress={() => handleToggleStatus(u.id, !u.is_active)}
+                      hitSlop={6}
+                      style={[styles.miniBtn, { backgroundColor: theme.bgElevated }]}
+                    >
+                      <Ionicons
+                        name={u.is_active ? 'pause-circle-outline' : 'play-circle-outline'}
+                        size={17}
+                        color={u.is_active ? theme.amber : theme.terracotta}
+                      />
+                    </Pressable>
+                    <Pressable
+                      onPress={() => handleDeleteMember(u.id, `${u.first_name} ${u.last_name}`)}
+                      hitSlop={6}
+                      style={[styles.miniBtn, { backgroundColor: theme.dangerSoft }]}
+                    >
+                      <Ionicons name="trash-outline" size={16} color={theme.danger} />
+                    </Pressable>
+                  </View>
+                ) : null}
+              </View>
             </View>
           ))}
         </EditorialCard>
@@ -316,5 +386,20 @@ const styles = StyleSheet.create({
   },
   memberEmail: {
     fontSize: 12,
+  },
+  memberActions: {
+    alignItems: 'flex-end',
+    gap: 6,
+  },
+  iconActions: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  miniBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: RADII.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

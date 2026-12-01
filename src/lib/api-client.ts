@@ -11,7 +11,76 @@ export interface AuthUser {
   clientId: string | null;
   firstName: string;
   lastName: string;
+  phone?: string | null;
+  avatarUrl?: string | null;
+  dateOfBirth?: string | null;
+  address?: string | null;
+  bio?: string | null;
+  delegatedPermissions?: string[];
   mustResetPassword?: boolean;
+}
+
+export interface UserProfile {
+  id: string;
+  email: string;
+  role: UserRole;
+  firstName: string;
+  lastName: string;
+  phone: string;
+  dateOfBirth: string;
+  address: string;
+  bio: string;
+  avatarUrl: string | null;
+}
+
+export interface OrgUnitItem {
+  id: string;
+  name: string;
+  unit_type: string;
+  head_user_id: string | null;
+  head_name: string | null;
+  permissions: string[];
+  member_count: number;
+  memberIds: string[];
+}
+
+export interface AuditLogItem {
+  id: string;
+  actor_name: string;
+  actor_role: string;
+  action: string;
+  target_type: string;
+  target_label: string | null;
+  details_json: string | null;
+  created_at: string;
+}
+
+export interface InstitutionAnalytics {
+  summary: {
+    totalMembers: number;
+    activeStudents: number;
+    disabledStudents: number;
+    totalStaff: number;
+  };
+  attendanceBreakdown: {
+    present: number;
+    absent: number;
+    late: number;
+    total: number;
+  };
+  leaveBreakdown: {
+    pending: number;
+    approved: number;
+    rejected: number;
+    total: number;
+  };
+  unitStats: Array<{
+    id: string;
+    name: string;
+    unitType: string;
+    memberCount: number;
+    attendanceRate: number;
+  }>;
 }
 
 export interface CourseItem {
@@ -198,9 +267,38 @@ export const api = {
   updateSettings: (payload: { clientId?: string; groqApiKey?: string; groqModelName?: string; socraticDefault?: boolean }) =>
     request<{ ok: boolean }>('/api/settings', { method: 'PUT', body: JSON.stringify(payload) }),
 
+  // Profile & Avatars
+  resolveAssetUrl: (path: string | null | undefined) => {
+    if (!path) return null;
+    if (path.startsWith('http')) return path;
+    return `${API_BASE}${path}`;
+  },
+  getProfile: () => request<{ profile: UserProfile }>('/api/profile'),
+  updateProfile: (payload: {
+    firstName: string;
+    lastName?: string;
+    phone?: string;
+    dateOfBirth?: string;
+    address?: string;
+    bio?: string;
+  }) => request<{ ok: boolean }>('/api/profile', { method: 'PATCH', body: JSON.stringify(payload) }),
+  uploadAvatar: async (localUri: string) => {
+    const token = await getStoredToken();
+    const form = new FormData();
+    form.append('file', { uri: localUri, name: 'avatar.jpg', type: 'image/jpeg' } as unknown as Blob);
+    const res = await fetch(`${API_BASE}/api/profile/avatar`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      body: form,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error((data as { error?: string }).error || 'Avatar upload failed');
+    return data as { avatarUrl: string };
+  },
+
   // Users
   listUsers: () =>
-    request<{ users: Array<{ id: string; email: string; first_name: string; last_name: string; role: UserRole; is_active: number }> }>('/api/users'),
+    request<{ users: Array<{ id: string; email: string; first_name: string; last_name: string; role: UserRole; phone?: string | null; is_active: number }> }>('/api/users'),
   createUser: (payload: {
     email: string;
     password?: string;
@@ -213,6 +311,25 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  updateUser: (id: string, payload: { firstName?: string; lastName?: string; phone?: string }) =>
+    request<{ ok: boolean }>(`/api/users/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  setUserStatus: (id: string, isActive: boolean) =>
+    request<{ ok: boolean }>(`/api/users/${id}/status`, { method: 'PATCH', body: JSON.stringify({ isActive }) }),
+  deleteUser: (id: string) => request<{ ok: boolean }>(`/api/users/${id}`, { method: 'DELETE' }),
+
+  // Org Structure & Analytics & Audit Logs
+  listOrgUnits: () => request<{ units: OrgUnitItem[] }>('/api/org-units'),
+  createOrgUnit: (payload: { name: string; unitType?: string; headUserId?: string | null; permissions?: string[] }) =>
+    request<{ id: string; name: string }>('/api/org-units', { method: 'POST', body: JSON.stringify(payload) }),
+  updateOrgUnit: (
+    id: string,
+    payload: { name?: string; unitType?: string; headUserId?: string | null; permissions?: string[]; memberIds?: string[] },
+  ) => request<{ ok: boolean }>(`/api/org-units/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  getInstitutionAnalytics: (groupId?: string) =>
+    request<InstitutionAnalytics>(
+      `/api/analytics/institution${groupId ? `?groupId=${encodeURIComponent(groupId)}` : ''}`,
+    ),
+  listAuditLogs: () => request<{ logs: AuditLogItem[] }>('/api/audit-logs'),
 
   // Courses
   listCourses: () => request<{ courses: CourseItem[] }>('/api/courses'),

@@ -1,0 +1,148 @@
+import React, { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '@lib/api-client';
+import { BarChartCard } from '@components/analytics/BarChartCard';
+import { ListSkeleton } from '@ui/Skeleton';
+import { RADII, SPACING, useTheme } from '@theme/tokens';
+
+export function InstitutionDashboardSection() {
+  const theme = useTheme();
+  const [selectedGroupId, setSelectedGroupId] = useState<string>('');
+
+  const orgQuery = useQuery({
+    queryKey: ['org-units'],
+    queryFn: () => api.listOrgUnits(),
+  });
+
+  const analyticsQuery = useQuery({
+    queryKey: ['institution-analytics', selectedGroupId],
+    queryFn: () => api.getInstitutionAnalytics(selectedGroupId || undefined),
+  });
+
+  const units = orgQuery.data?.units || [];
+  const data = analyticsQuery.data;
+
+  return (
+    <View style={styles.wrap}>
+      <Text style={[styles.sectionLabel, { color: theme.textMuted }]}>
+        Institution Insights
+      </Text>
+
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+        <Pressable
+          onPress={() => setSelectedGroupId('')}
+          style={[
+            styles.chip,
+            {
+              backgroundColor: selectedGroupId === '' ? theme.sage : theme.card,
+              borderColor: selectedGroupId === '' ? theme.sage : theme.border,
+            },
+          ]}
+        >
+          <Text style={[styles.chipText, { color: selectedGroupId === '' ? '#FFFFFF' : theme.text }]}>
+            All Institution
+          </Text>
+        </Pressable>
+
+        {units.map((u) => {
+          const active = selectedGroupId === u.id;
+          return (
+            <Pressable
+              key={u.id}
+              onPress={() => setSelectedGroupId(u.id)}
+              style={[
+                styles.chip,
+                {
+                  backgroundColor: active ? theme.sage : theme.card,
+                  borderColor: active ? theme.sage : theme.border,
+                },
+              ]}
+            >
+              <Text style={[styles.chipText, { color: active ? '#FFFFFF' : theme.text }]}>
+                {u.name}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
+      {analyticsQuery.isLoading || !data ? (
+        <ListSkeleton rows={2} />
+      ) : (
+        <>
+          <BarChartCard
+            title="Attendance & Leave Distribution"
+            subtitle={`${data.summary.activeStudents} active students · ${data.summary.totalStaff} staff · ${data.summary.disabledStudents} disabled`}
+            data={[
+              {
+                label: 'Present',
+                value: data.attendanceBreakdown.present,
+                maxValue: Math.max(1, data.attendanceBreakdown.total),
+                color: theme.terracotta,
+              },
+              {
+                label: 'Absent',
+                value: data.attendanceBreakdown.absent,
+                maxValue: Math.max(1, data.attendanceBreakdown.total),
+                color: theme.danger,
+              },
+              {
+                label: 'Late',
+                value: data.attendanceBreakdown.late,
+                maxValue: Math.max(1, data.attendanceBreakdown.total),
+                color: theme.amber,
+              },
+              {
+                label: 'Approved Leaves',
+                value: data.leaveBreakdown.approved,
+                maxValue: Math.max(1, data.leaveBreakdown.total),
+                color: theme.sage,
+              },
+            ]}
+          />
+
+          {data.unitStats.length > 0 && !selectedGroupId ? (
+            <BarChartCard
+              title="Attendance by Class / Department"
+              subtitle="Comparison across organizational units"
+              data={data.unitStats.map((u) => ({
+                label: `${u.name} (${u.memberCount})`,
+                value: u.attendanceRate,
+                maxValue: 100,
+                color: theme.sage,
+                suffix: '%',
+              }))}
+            />
+          ) : null}
+        </>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: {
+    gap: SPACING.md,
+  },
+  sectionLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.7,
+  },
+  filterRow: {
+    gap: SPACING.sm,
+    paddingVertical: 2,
+  },
+  chip: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+  },
+  chipText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+});
