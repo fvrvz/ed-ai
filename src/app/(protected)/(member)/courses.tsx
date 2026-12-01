@@ -1,6 +1,6 @@
 import React from 'react';
-import { CoursesListView } from '../../../components/campus/CampusScreens';
+import { CoursesScreen } from '../../../components/courses/CoursesScreen';
 
-export default function MemberCoursesScreen() {
-  return <CoursesListView />;
+export default function MemberCoursesRoute() {
+  return <CoursesScreen />;
 }

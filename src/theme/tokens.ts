@@ -1,3 +1,4 @@
+import React from 'react';
 import { Platform, useColorScheme } from 'react-native';
 
 export interface ThemePalette {
@@ -25,47 +26,47 @@ export interface ThemePalette {
 
 export const LIGHT_PALETTE: ThemePalette = {
   mode: 'light',
-  bg: '#FBF9F5',
-  bgElevated: '#F4EFE6',
+  bg: '#F8F9FB',
+  bgElevated: '#F0F2F5',
   card: '#FFFFFF',
-  text: '#1C1917',
-  textMuted: '#57534E',
-  textSubtle: '#78716C',
-  border: '#E5DFD3',
-  borderStrong: '#D2C9B8',
-  sage: '#2D5A47',
-  sageSoft: '#E6F0EB',
-  terracotta: '#C2593F',
-  terracottaSoft: '#FAEAE5',
-  amber: '#B45309',
+  text: '#111827',
+  textMuted: '#4B5563',
+  textSubtle: '#6B7280',
+  border: '#E5E7EB',
+  borderStrong: '#D1D5DB',
+  sage: '#3B5BDB',
+  sageSoft: '#EEF2FF',
+  terracotta: '#0D9488',
+  terracottaSoft: '#CCFBF1',
+  amber: '#D97706',
   amberSoft: '#FEF3C7',
-  danger: '#B91C1C',
+  danger: '#DC2626',
   dangerSoft: '#FEE2E2',
-  tabBar: '#FBF9F5',
+  tabBar: '#FFFFFF',
   inputBg: '#FFFFFF',
   onAccent: '#FFFFFF',
 };
 
 export const DARK_PALETTE: ThemePalette = {
   mode: 'dark',
-  bg: '#141210',
-  bgElevated: '#1E1B18',
-  card: '#24201C',
-  text: '#F5F2EB',
-  textMuted: '#B8B1A6',
-  textSubtle: '#8C857B',
-  border: '#322D28',
-  borderStrong: '#443D36',
-  sage: '#4A8B6F',
-  sageSoft: 'rgba(74, 139, 111, 0.18)',
-  terracotta: '#E07358',
-  terracottaSoft: 'rgba(224, 115, 88, 0.18)',
+  bg: '#0B0D12',
+  bgElevated: '#131720',
+  card: '#161B26',
+  text: '#F3F4F6',
+  textMuted: '#9CA3AF',
+  textSubtle: '#6B7280',
+  border: '#232936',
+  borderStrong: '#333C4D',
+  sage: '#6366F1',
+  sageSoft: 'rgba(99, 102, 241, 0.18)',
+  terracotta: '#2DD4BF',
+  terracottaSoft: 'rgba(45, 212, 191, 0.16)',
   amber: '#F59E0B',
   amberSoft: 'rgba(245, 158, 11, 0.16)',
-  danger: '#EF4444',
-  dangerSoft: 'rgba(239, 68, 68, 0.16)',
-  tabBar: '#191614',
-  inputBg: '#1E1B18',
+  danger: '#F87171',
+  dangerSoft: 'rgba(248, 113, 113, 0.16)',
+  tabBar: '#11151E',
+  inputBg: '#131720',
   onAccent: '#FFFFFF',
 };
 
@@ -88,14 +89,14 @@ export const RADII = {
 
 export const TYPOGRAPHY = {
   serif: Platform.select({
-    ios: 'Georgia',
-    android: 'serif',
-    default: 'Georgia, serif',
+    ios: 'System',
+    android: 'sans-serif-medium',
+    default: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
   }),
   mono: Platform.select({
     ios: 'Menlo',
     android: 'monospace',
-    default: 'monospace',
+    default: 'ui-monospace, SFMono-Regular, Menlo, monospace',
   }),
 } as const;
 
@@ -115,6 +116,9 @@ export function cardShadow(mode: 'light' | 'dark') {
 }
 
 export function useTheme(): ThemePalette {
+  const { ThemeContext } = require('../contexts/ThemeContext') as typeof import('../contexts/ThemeContext');
+  const ctx = React.useContext(ThemeContext);
   const scheme = useColorScheme();
+  if (ctx) return ctx.theme;
   return scheme === 'dark' ? DARK_PALETTE : LIGHT_PALETTE;
 }

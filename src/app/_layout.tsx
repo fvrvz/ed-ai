@@ -4,6 +4,7 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from '../contexts/AuthContext';
+import { ThemeProvider } from '../contexts/ThemeContext';
 import { useTheme } from '../theme/tokens';
 
 const queryClient = new QueryClient({
@@ -39,13 +40,24 @@ function RootNavigator() {
   );
 }
 
+function ThemedRoot() {
+  const theme = useTheme();
+  return (
+    <>
+      <StatusBar style={theme.mode === 'dark' ? 'light' : 'dark'} />
+      <RootNavigator />
+    </>
+  );
+}
+
 export default function RootLayout() {
   return (
     <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <StatusBar style="auto" />
-        <RootNavigator />
-      </AuthProvider>
+      <ThemeProvider>
+        <AuthProvider>
+          <ThemedRoot />
+        </AuthProvider>
+      </ThemeProvider>
     </QueryClientProvider>
   );
 }

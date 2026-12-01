@@ -1,6 +1,6 @@
 import React from 'react';
-import { ReportsDashboardView } from '../../../components/campus/CampusScreens';
+import { OverviewScreen } from '../../../components/dashboard/OverviewScreen';
 
-export default function MemberHomeScreen() {
-  return <ReportsDashboardView />;
+export default function MemberOverviewRoute() {
+  return <OverviewScreen />;
 }
