@@ -1,25 +1,27 @@
 import React, { useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useAuth } from '../../../contexts/AuthContext';
+import { Ionicons } from '@expo/vector-icons';
 import { api } from '../../../lib/api-client';
 import {
-  AppButton,
   AppInput,
   EditorialCard,
   ScreenContainer,
   SectionHeading,
   StatusBadge,
 } from '../../../components/ui/Primitives';
+import { NativeActionButton } from '../../../components/ui/NativeControls';
+import { ProfileAppearanceSection } from '../../../components/settings/ProfileAppearanceSection';
 import { SPACING, TYPOGRAPHY, useTheme } from '../../../theme/tokens';
 
 export default function SuperAdminHomeScreen() {
-  const { logout } = useAuth();
   const theme = useTheme();
   const queryClient = useQueryClient();
 
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
+  const [adminEmail, setAdminEmail] = useState('');
+  const [adminFirstName, setAdminFirstName] = useState('');
   const [creating, setCreating] = useState(false);
 
   const clientsQuery = useQuery({
@@ -28,14 +30,29 @@ export default function SuperAdminHomeScreen() {
   });
 
   const handleCreateClient = async () => {
-    if (!name.trim() || !code.trim()) return;
+    if (!name.trim() || !code.trim()) {
+      Alert.alert('Missing Details', 'Institution name and code are required.');
+      return;
+    }
     setCreating(true);
     try {
-      await api.createClient(name.trim(), code.trim());
+      await api.createClient({
+        name: name.trim(),
+        code: code.trim(),
+        adminEmail: adminEmail.trim() || undefined,
+        adminFirstName: adminFirstName.trim() || undefined,
+      });
       setName('');
       setCode('');
+      setAdminEmail('');
+      setAdminFirstName('');
       queryClient.invalidateQueries({ queryKey: ['clients'] });
-      Alert.alert('Onboarded', 'School / institute namespace created.');
+      Alert.alert(
+        'Institution Onboarded',
+        adminEmail.trim()
+          ? 'Institution and admin account created (temporary password: Edai@2026).'
+          : 'Institution created.',
+      );
     } catch (err) {
       Alert.alert('Error', err instanceof Error ? err.message : 'Failed to create institution');
     } finally {
@@ -46,41 +63,91 @@ export default function SuperAdminHomeScreen() {
   return (
     <ScreenContainer keyboardAware>
       <SectionHeading
-        eyebrow="Platform Super Admin"
-        title="Onboard Schools & Institutes"
-        subtitle="Each institution gets isolated D1 tenant rows, Tigris/R2 storage, and Vectorize namespaces."
+        title="Institutions"
+        subtitle="Onboard institutions and provision their administrator accounts."
       />
 
-      <EditorialCard style={{ gap: SPACING.sm }}>
-        <Text style={{ color: theme.text, fontWeight: '700', fontSize: 15 }}>New Institution</Text>
-        <AppInput label="School / Institute Name" placeholder="Delhi Public School" value={name} onChangeText={setName} />
-        <AppInput label="Join Code" placeholder="DPS2026" autoCapitalize="characters" value={code} onChangeText={setCode} />
-        <AppButton label="Create Institution" loading={creating} onPress={handleCreateClient} />
+      <EditorialCard style={styles.card}>
+        <View style={styles.titleRow}>
+          <Ionicons name="business-outline" size={18} color={theme.sage} />
+          <Text style={[styles.cardTitle, { color: theme.text }]}>New Institution</Text>
+        </View>
+        <AppInput
+          label="Institution Name"
+          placeholder="Delhi Public School"
+          value={name}
+          onChangeText={setName}
+        />
+        <AppInput
+          label="Institution Code"
+          placeholder="DPS2026"
+          autoCapitalize="characters"
+          value={code}
+          onChangeText={setCode}
+        />
+        <AppInput
+          label="Admin Name (Optional)"
+          placeholder="Principal / Admin Name"
+          value={adminFirstName}
+          onChangeText={setAdminFirstName}
+        />
+        <AppInput
+          label="Admin Email (Optional)"
+          placeholder="admin@school.edu"
+          autoCapitalize="none"
+          keyboardType="email-address"
+          value={adminEmail}
+          onChangeText={setAdminEmail}
+        />
+        <NativeActionButton
+          title={creating ? 'Creating…' : 'Onboard Institution'}
+          loading={creating}
+          onPress={handleCreateClient}
+        />
       </EditorialCard>
 
-      {(clientsQuery.data?.clients || []).map((cl) => (
-        <EditorialCard key={cl.id} style={styles.rowBetween}>
-          <View style={{ flex: 1, gap: 4 }}>
-            <Text style={{ color: theme.text, fontWeight: '700', fontSize: 15 }}>{cl.name}</Text>
-            <Text style={{ color: theme.textMuted, fontSize: 12, fontFamily: TYPOGRAPHY.mono }}>
-              Code: {cl.code} • {cl.user_count} users • {cl.course_count} courses
+      {(clientsQuery.data?.clients || []).map((c) => (
+        <EditorialCard key={c.id} style={styles.rowBetween}>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.clientName, { color: theme.text }]}>{c.name}</Text>
+            <Text style={[styles.clientMeta, { color: theme.textMuted, fontFamily: TYPOGRAPHY.mono }]}>
+              {c.code} · {c.user_count} members · {c.course_count} courses
             </Text>
           </View>
-          <StatusBadge label={cl.is_active ? 'Active' : 'Paused'} tone={cl.is_active ? 'sage' : 'amber'} />
+          <StatusBadge label={c.is_active ? 'Active' : 'Inactive'} tone="sage" />
         </EditorialCard>
       ))}
 
-      <AppButton label="Sign Out" variant="secondary" onPress={logout} />
+      <ProfileAppearanceSection />
     </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
+  card: {
+    gap: SPACING.sm,
+  },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+  },
+  cardTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
   rowBetween: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SPACING.sm,
-    flexWrap: 'wrap',
+  },
+  clientName: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  clientMeta: {
+    fontSize: 12,
+    marginTop: 2,
   },
 });

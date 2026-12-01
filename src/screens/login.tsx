@@ -3,7 +3,7 @@ import { Image, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../contexts/AuthContext';
 import { AppButton, AppInput, EditorialCard, ScreenContainer, StatusBadge } from '../components/ui/Primitives';
-import { RADII, SPACING, TYPOGRAPHY, useTheme } from '../theme/tokens';
+import { RADII, SPACING, useTheme } from '../theme/tokens';
 
 export default function LoginScreen() {
   const { login } = useAuth();
@@ -31,26 +31,24 @@ export default function LoginScreen() {
   };
 
   return (
-    <ScreenContainer keyboardAware content-center>
+    <ScreenContainer keyboardAware>
       <View style={styles.hero}>
         <Image
           source={require('../../assets/expo.icon/Assets/default.png')}
           style={styles.logo}
           resizeMode="contain"
         />
-        <StatusBadge label="Cloudflare D1 • Vectorize RAG" tone="sage" />
-        <Text style={[styles.title, { color: theme.text, fontFamily: TYPOGRAPHY.serif }]}>
-          Welcome back to EdAI
-        </Text>
+        <StatusBadge label="Smart Campus" tone="sage" />
+        <Text style={[styles.title, { color: theme.text }]}>Welcome back to EdAI</Text>
         <Text style={[styles.subtitle, { color: theme.textMuted }]}>
-          Course-locked AI study assistant, attendance, leaves &amp; campus operations.
+          Access your courses, AI study assistant, attendance, and campus updates.
         </Text>
       </View>
 
       <EditorialCard style={styles.card}>
         <AppInput
-          label="Institutional Email"
-          placeholder="student@university.edu"
+          label="Email"
+          placeholder="you@institution.edu"
           autoCapitalize="none"
           keyboardType="email-address"
           value={email}
@@ -64,9 +62,9 @@ export default function LoginScreen() {
           onChangeText={setPassword}
           error={error}
         />
-        <AppButton label="Sign In to Campus" onPress={handleLogin} loading={loading} />
+        <AppButton label="Sign In" onPress={handleLogin} loading={loading} />
         <AppButton
-          label="New student or faculty? Create account"
+          label="Teacher with an institution code? Join here"
           variant="ghost"
           onPress={() => router.push('/(public)/register')}
         />
@@ -89,14 +87,16 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.xs,
   },
   title: {
-    fontSize: 32,
+    fontSize: 26,
+    fontWeight: '700',
+    letterSpacing: -0.5,
     textAlign: 'center',
   },
   subtitle: {
     fontSize: 14,
     textAlign: 'center',
-    maxWidth: 320,
     lineHeight: 20,
+    paddingHorizontal: SPACING.md,
   },
   card: {
     gap: SPACING.md,

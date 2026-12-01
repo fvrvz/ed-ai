@@ -11,6 +11,7 @@ export interface AuthUser {
   clientId: string | null;
   firstName: string;
   lastName: string;
+  mustResetPassword?: boolean;
 }
 
 export interface CourseItem {
@@ -159,13 +160,34 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   me: () => request<{ user: AuthUser }>('/api/auth/me'),
+  changePassword: (payload: { currentPassword?: string; newPassword: string }) =>
+    request<{ token: string; user: AuthUser }>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
   // Clients (Super Admin)
   listClients: () => request<{ clients: Array<{ id: string; name: string; code: string; user_count: number; course_count: number; is_active: number }> }>('/api/clients'),
-  createClient: (name: string, code: string) =>
+  createClient: (payload: {
+    name: string;
+    code: string;
+    adminEmail?: string;
+    adminPassword?: string;
+    adminFirstName?: string;
+    adminLastName?: string;
+  }) =>
     request<{ id: string; name: string; code: string }>('/api/clients', {
       method: 'POST',
-      body: JSON.stringify({ name, code }),
+      body: JSON.stringify(payload),
+    }),
+
+  // Institution (Admin)
+  getInstitution: () =>
+    request<{ institution: { id: string; name: string; code: string; is_active: number } }>('/api/institution'),
+  updateInstitution: (name: string) =>
+    request<{ ok: boolean; name: string }>('/api/institution', {
+      method: 'PATCH',
+      body: JSON.stringify({ name }),
     }),
 
   // Settings

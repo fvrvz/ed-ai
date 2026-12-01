@@ -29,7 +29,7 @@ export function CourseStudioHeader({
             Course Workspace
           </Text>
           <Text style={[styles.subtitle, { color: theme.textMuted }]} numberOfLines={1}>
-            RAG Tutor · Issues · Materials · Quizzes
+            Study Assistant · Issues · Notes · Quizzes
           </Text>
         </View>
       </View>

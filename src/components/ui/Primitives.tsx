@@ -28,6 +28,7 @@ export const ScreenContainer: React.FC<{
     <ScrollView
       contentContainerStyle={[styles.scrollContent, style]}
       keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
       showsVerticalScrollIndicator={false}
     >
       {children}
@@ -42,6 +43,7 @@ export const ScreenContainer: React.FC<{
         <KeyboardAvoidingView
           style={styles.flex}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : 0}
         >
           {inner}
         </KeyboardAvoidingView>

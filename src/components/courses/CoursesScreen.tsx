@@ -93,7 +93,7 @@ export const CoursesScreen: React.FC = () => {
                 </View>
                 <View style={styles.courseMeta}>
                   <StatusBadge
-                    label={course.socratic_mode ? 'Socratic Tutor' : 'Direct RAG'}
+                    label={course.socratic_mode ? 'Socratic Tutor' : 'Direct Answers'}
                     tone={course.socratic_mode ? 'sage' : 'neutral'}
                   />
                 </View>

@@ -18,6 +18,7 @@ interface AuthContextValue {
     institutionCode?: string;
     role?: UserRole;
   }) => Promise<void>;
+  changePassword: (payload: { currentPassword?: string; newPassword: string }) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -63,6 +64,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(res.user);
   };
 
+  const changePassword = async (payload: { currentPassword?: string; newPassword: string }) => {
+    const res = await api.changePassword(payload);
+    await setStoredToken(res.token);
+    setUser(res.user);
+  };
+
   const logout = async () => {
     await setStoredToken(null);
     setUser(null);
@@ -81,6 +88,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isStudent: role === 'student' || role === 'parent',
         login,
         register,
+        changePassword,
         logout,
       }}
     >

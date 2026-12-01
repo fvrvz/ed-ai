@@ -31,6 +31,8 @@ export default function CourseStudioScreen() {
   const [docTitle, setDocTitle] = useState('');
   const [docContent, setDocContent] = useState('');
   const [docBusy, setDocBusy] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadStage, setUploadStage] = useState('');
 
   const [newIssueTitle, setNewIssueTitle] = useState('');
   const [newIssueBody, setNewIssueBody] = useState('');
@@ -89,7 +91,7 @@ export default function CourseStudioScreen() {
         {
           id: `err-${Date.now()}`,
           sender: 'assistant',
-          content: err instanceof Error ? err.message : 'Unable to reach EdAI RAG server.',
+          content: err instanceof Error ? err.message : 'Unable to reach EdAI assistant.',
         },
       ]);
     } finally {
@@ -116,22 +118,31 @@ export default function CourseStudioScreen() {
   const handleUploadAndIndex = async () => {
     if (!courseId || !docTitle.trim() || !docContent.trim()) return;
     setDocBusy(true);
+    setUploadProgress(20);
+    setUploadStage('Uploading material…');
     try {
       const doc = await api.uploadDocumentText(courseId, docTitle.trim(), docContent.trim());
+      setUploadProgress(55);
+      setUploadStage('Preparing study sections…');
       const raw = docContent.trim();
       const chunks: Array<{ content: string; pageLabel?: string }> = [];
       for (let i = 0; i < raw.length; i += 900) {
         chunks.push({ content: raw.slice(i, i + 950), pageLabel: `Part ${chunks.length + 1}` });
       }
+      setUploadProgress(80);
+      setUploadStage('Adding to course knowledge…');
       await api.ingestDocumentChunks(doc.id, chunks);
+      setUploadProgress(100);
       setDocTitle('');
       setDocContent('');
       queryClient.invalidateQueries({ queryKey: ['course-docs', courseId] });
-      Alert.alert('Indexed', `Uploaded to storage and indexed ${chunks.length} vector chunks.`);
+      Alert.alert('Ready', `Added "${docTitle.trim()}" (${chunks.length} sections) to your course.`);
     } catch (err) {
-      Alert.alert('Upload Failed', err instanceof Error ? err.message : 'Failed to upload document');
+      Alert.alert('Upload Failed', err instanceof Error ? err.message : 'Failed to upload material');
     } finally {
       setDocBusy(false);
+      setUploadProgress(0);
+      setUploadStage('');
     }
   };
 
@@ -163,7 +174,7 @@ export default function CourseStudioScreen() {
       await api.polishAndResolveIssue(issueId, draft, true);
       queryClient.invalidateQueries({ queryKey: ['course-issues', courseId] });
       queryClient.invalidateQueries({ queryKey: ['course-docs', courseId] });
-      Alert.alert('Resolved & Indexed', 'AI polished your answer and indexed it into Vectorize.');
+      Alert.alert('Published', 'Your answer has been polished and added to course knowledge.');
     } catch (err) {
       Alert.alert('Error', err instanceof Error ? err.message : 'Failed to polish');
     } finally {
@@ -244,6 +255,8 @@ export default function CourseStudioScreen() {
           docTitle={docTitle}
           docContent={docContent}
           docBusy={docBusy}
+          uploadProgress={uploadProgress}
+          uploadStage={uploadStage}
           onDocTitleChange={setDocTitle}
           onDocContentChange={setDocContent}
           onUploadAndIndex={handleUploadAndIndex}

@@ -1,16 +1,9 @@
 import React, { useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../contexts/AuthContext';
-import type { UserRole } from '../lib/api-client';
-import { AppButton, AppInput, EditorialCard, ScreenContainer } from '../components/ui/Primitives';
-import { RADII, SPACING, TYPOGRAPHY, useTheme } from '../theme/tokens';
-
-const ROLE_OPTIONS: Array<{ value: UserRole; label: string }> = [
-  { value: 'student', label: 'Student' },
-  { value: 'teacher', label: 'Teacher' },
-  { value: 'parent', label: 'Parent' },
-];
+import { AppButton, AppInput, EditorialCard, ScreenContainer, StatusBadge } from '../components/ui/Primitives';
+import { RADII, SPACING, useTheme } from '../theme/tokens';
 
 export default function RegisterScreen() {
   const { register } = useAuth();
@@ -21,14 +14,17 @@ export default function RegisterScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [institutionCode, setInstitutionCode] = useState('');
-  const [role, setRole] = useState<UserRole>('student');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const handleRegister = async () => {
     setError(null);
-    if (!firstName.trim() || !email.trim() || password.length < 6) {
-      setError('First name, valid email, and password (min 6 chars) are required.');
+    if (!firstName.trim() || !email.trim() || password.length < 8) {
+      setError('First name, valid email, and password (min 8 chars) are required.');
+      return;
+    }
+    if (!institutionCode.trim()) {
+      setError('Institution code is required for faculty onboarding.');
       return;
     }
     setLoading(true);
@@ -38,11 +34,11 @@ export default function RegisterScreen() {
         lastName: lastName.trim(),
         email: email.trim(),
         password,
-        institutionCode: institutionCode.trim() || undefined,
-        role,
+        institutionCode: institutionCode.trim(),
+        role: 'teacher',
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Registration failed');
+      setError(err instanceof Error ? err.message : 'Onboarding failed');
     } finally {
       setLoading(false);
     }
@@ -56,15 +52,17 @@ export default function RegisterScreen() {
           style={styles.logo}
           resizeMode="contain"
         />
-        <Text style={[styles.title, { color: theme.text, fontFamily: TYPOGRAPHY.serif }]}>
-          Join your institution
+        <StatusBadge label="Faculty Onboarding" tone="sage" />
+        <Text style={[styles.title, { color: theme.text }]}>Join your institution</Text>
+        <Text style={[styles.subtitle, { color: theme.textMuted }]}>
+          Students receive login credentials directly from their teacher or institution.
         </Text>
       </View>
 
       <EditorialCard style={styles.card}>
         <View style={styles.row}>
           <View style={styles.half}>
-            <AppInput label="First Name *" placeholder="Aarav" value={firstName} onChangeText={setFirstName} />
+            <AppInput label="First Name" placeholder="Aarav" value={firstName} onChangeText={setFirstName} />
           </View>
           <View style={styles.half}>
             <AppInput label="Last Name" placeholder="Sharma" value={lastName} onChangeText={setLastName} />
@@ -72,8 +70,8 @@ export default function RegisterScreen() {
         </View>
 
         <AppInput
-          label="Email *"
-          placeholder="aarav@school.edu"
+          label="Work Email"
+          placeholder="faculty@institution.edu"
           autoCapitalize="none"
           keyboardType="email-address"
           value={email}
@@ -81,50 +79,24 @@ export default function RegisterScreen() {
         />
 
         <AppInput
-          label="Institution Code (Optional for 1st Super Admin)"
+          label="Institution Code"
           placeholder="e.g. DPS2026"
           autoCapitalize="characters"
           value={institutionCode}
           onChangeText={setInstitutionCode}
         />
 
-        <View style={styles.roleGroup}>
-          <Text style={[styles.roleLabel, { color: theme.textMuted }]}>Account Role</Text>
-          <View style={styles.roleRow}>
-            {ROLE_OPTIONS.map((opt) => {
-              const active = role === opt.value;
-              return (
-                <Pressable
-                  key={opt.value}
-                  onPress={() => setRole(opt.value)}
-                  style={[
-                    styles.roleChip,
-                    {
-                      backgroundColor: active ? theme.sage : theme.bgElevated,
-                      borderColor: active ? theme.sage : theme.borderStrong,
-                    },
-                  ]}
-                >
-                  <Text style={{ color: active ? theme.onAccent : theme.text, fontWeight: '600', fontSize: 13 }}>
-                    {opt.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-
         <AppInput
-          label="Password *"
-          placeholder="Min 6 characters"
+          label="Password"
+          placeholder="Minimum 8 characters"
           secureTextEntry
           value={password}
           onChangeText={setPassword}
           error={error}
         />
 
-        <AppButton label="Create Account" onPress={handleRegister} loading={loading} />
-        <AppButton label="Already registered? Sign In" variant="ghost" onPress={() => router.back()} />
+        <AppButton label="Create Teacher Account" onPress={handleRegister} loading={loading} />
+        <AppButton label="Back to Sign In" variant="ghost" onPress={() => router.back()} />
       </EditorialCard>
     </ScreenContainer>
   );
@@ -134,18 +106,28 @@ const styles = StyleSheet.create({
   header: {
     alignItems: 'center',
     gap: SPACING.xs,
-    marginBottom: SPACING.sm,
+    marginTop: SPACING.md,
+    marginBottom: SPACING.md,
   },
   logo: {
-    width: 56,
-    height: 56,
-    borderRadius: RADII.md,
+    width: 60,
+    height: 60,
+    borderRadius: RADII.lg,
+    marginBottom: 4,
   },
   title: {
-    fontSize: 28,
+    fontSize: 24,
+    fontWeight: '700',
+    letterSpacing: -0.4,
+  },
+  subtitle: {
+    fontSize: 13,
+    textAlign: 'center',
+    lineHeight: 19,
+    paddingHorizontal: SPACING.md,
   },
   card: {
-    gap: SPACING.md,
+    gap: SPACING.sm,
   },
   row: {
     flexDirection: 'row',
@@ -153,24 +135,5 @@ const styles = StyleSheet.create({
   },
   half: {
     flex: 1,
-  },
-  roleGroup: {
-    gap: 6,
-  },
-  roleLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  roleRow: {
-    flexDirection: 'row',
-    gap: SPACING.sm,
-  },
-  roleChip: {
-    flex: 1,
-    minHeight: 44,
-    borderRadius: RADII.md,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 });
