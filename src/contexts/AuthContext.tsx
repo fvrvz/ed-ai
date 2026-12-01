@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { api, AuthUser, getStoredToken, setStoredToken, UserRole } from '@lib/api-client';
+import { registerForPushNotificationsAsync } from '@lib/push-notifications';
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -46,6 +47,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     })();
   }, []);
+
+  useEffect(() => {
+    if (user?.id) {
+      registerForPushNotificationsAsync().catch(() => {});
+    }
+  }, [user?.id]);
 
   const login = async (email: string, password: string) => {
     const res = await api.login(email, password);
