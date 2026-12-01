@@ -2,17 +2,17 @@ import React, { useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
-import { api } from '../../../lib/api-client';
+import { api } from '@lib/api-client';
 import {
   AppInput,
   EditorialCard,
   ScreenContainer,
   SectionHeading,
   StatusBadge,
-} from '../../../components/ui/Primitives';
-import { NativeActionButton } from '../../../components/ui/NativeControls';
-import { ProfileAppearanceSection } from '../../../components/settings/ProfileAppearanceSection';
-import { SPACING, TYPOGRAPHY, useTheme } from '../../../theme/tokens';
+} from '@ui/Primitives';
+import { NativeActionButton } from '@ui/NativeControls';
+import { ProfileAppearanceSection } from '@components/settings/ProfileAppearanceSection';
+import { SPACING, TYPOGRAPHY, useTheme } from '@theme/tokens';
 
 export default function SuperAdminHomeScreen() {
   const theme = useTheme();

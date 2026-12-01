@@ -1,10 +1,10 @@
 import React from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { AppInput, EditorialCard, StatusBadge } from '../ui/Primitives';
-import { NativeSwitch } from '../ui/NativeControls';
-import { RADII, SPACING, TYPOGRAPHY, useTheme } from '../../theme/tokens';
-import type { LocalChatMsg } from './types';
+import { AppInput, EditorialCard, StatusBadge } from '@ui/Primitives';
+import { NativeSwitch } from '@ui/NativeControls';
+import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@theme/tokens';
+import type { LocalChatMsg } from '@components/course-studio/types';
 
 interface CourseChatTabProps {
   messages: LocalChatMsg[];

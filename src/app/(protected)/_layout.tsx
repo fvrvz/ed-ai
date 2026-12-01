@@ -1,7 +1,7 @@
 import React from 'react';
 import { Stack } from 'expo-router';
-import { useAuth } from '../../contexts/AuthContext';
-import { useTheme } from '../../theme/tokens';
+import { useAuth } from '@contexts/AuthContext';
+import { useTheme } from '@theme/tokens';
 
 export default function ProtectedLayout() {
   const { user, isAdmin, isTeacher, isSuperAdmin, isStudent } = useAuth();

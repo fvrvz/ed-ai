@@ -1,9 +1,9 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { NativeSegmentedTabs } from '../ui/NativeControls';
-import { SPACING, useTheme } from '../../theme/tokens';
-import { STUDIO_TABS, type WorkspaceTab } from './types';
+import { NativeSegmentedTabs } from '@ui/NativeControls';
+import { SPACING, useTheme } from '@theme/tokens';
+import { STUDIO_TABS, type WorkspaceTab } from '@components/course-studio/types';
 
 interface CourseStudioHeaderProps {
   activeTab: WorkspaceTab;

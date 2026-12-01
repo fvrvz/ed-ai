@@ -1,7 +1,7 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { useTheme } from '../../../theme/tokens';
+import { useTheme } from '@theme/tokens';
 
 export default function AdminTabsLayout() {
   const theme = useTheme();
@@ -14,6 +14,9 @@ export default function AdminTabsLayout() {
         tabBarStyle: {
           backgroundColor: theme.tabBar,
           borderTopColor: theme.border,
+          borderTopWidth: 1,
+          height: 62,
+          paddingTop: 6,
         },
       }}
     >

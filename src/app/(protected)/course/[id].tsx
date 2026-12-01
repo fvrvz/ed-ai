@@ -2,15 +2,15 @@ import React, { useState } from 'react';
 import { Alert } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useAuth } from '../../../contexts/AuthContext';
-import { api, type QuizQuestion } from '../../../lib/api-client';
-import { ScreenContainer } from '../../../components/ui/Primitives';
-import { CourseStudioHeader } from '../../../components/course-studio/CourseStudioHeader';
-import { CourseChatTab } from '../../../components/course-studio/CourseChatTab';
-import { CourseIssuesTab } from '../../../components/course-studio/CourseIssuesTab';
-import { CourseMaterialsTab } from '../../../components/course-studio/CourseMaterialsTab';
-import { CourseQuizTab } from '../../../components/course-studio/CourseQuizTab';
-import type { LocalChatMsg, WorkspaceTab } from '../../../components/course-studio/types';
+import { useAuth } from '@contexts/AuthContext';
+import { api, type QuizQuestion } from '@lib/api-client';
+import { ScreenContainer } from '@ui/Primitives';
+import { CourseStudioHeader } from '@components/course-studio/CourseStudioHeader';
+import { CourseChatTab } from '@components/course-studio/CourseChatTab';
+import { CourseIssuesTab } from '@components/course-studio/CourseIssuesTab';
+import { CourseMaterialsTab } from '@components/course-studio/CourseMaterialsTab';
+import { CourseQuizTab } from '@components/course-studio/CourseQuizTab';
+import type { LocalChatMsg, WorkspaceTab } from '@components/course-studio/types';
 
 export default function CourseStudioScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();

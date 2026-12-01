@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
-import { AppInput, EditorialCard } from '../ui/Primitives';
-import { NativeActionButton } from '../ui/NativeControls';
-import { RADII, SPACING, useTheme } from '../../theme/tokens';
+import { AppInput, EditorialCard } from '@ui/Primitives';
+import { NativeActionButton } from '@ui/NativeControls';
+import { RADII, SPACING, useTheme } from '@theme/tokens';
 
 type LeaveType = 'medical' | 'personal' | 'academic';
 

@@ -1,9 +1,9 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { useThemeController } from '../../contexts/ThemeContext';
-import { SPACING, useTheme } from '../../theme/tokens';
-import { NativeThemeSelector } from './NativeControls';
-import { EditorialCard } from './Primitives';
+import { useThemeController } from '@contexts/ThemeContext';
+import { SPACING, useTheme } from '@theme/tokens';
+import { NativeThemeSelector } from '@ui/NativeControls';
+import { EditorialCard } from '@ui/Primitives';
 
 export function ThemeSelectorCard() {
   const theme = useTheme();

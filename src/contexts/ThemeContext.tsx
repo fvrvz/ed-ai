@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import { useColorScheme } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SystemUI from 'expo-system-ui';
-import { DARK_PALETTE, LIGHT_PALETTE, type ThemePalette } from '../theme/tokens';
+import { DARK_PALETTE, LIGHT_PALETTE, type ThemePalette } from '@theme/tokens';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 

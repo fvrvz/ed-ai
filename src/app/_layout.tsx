@@ -3,9 +3,9 @@ import { ActivityIndicator, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { AuthProvider, useAuth } from '../contexts/AuthContext';
-import { ThemeProvider } from '../contexts/ThemeContext';
-import { useTheme } from '../theme/tokens';
+import { AuthProvider, useAuth } from '@contexts/AuthContext';
+import { ThemeProvider } from '@contexts/ThemeContext';
+import { useTheme } from '@theme/tokens';
 
 const queryClient = new QueryClient({
   defaultOptions: {

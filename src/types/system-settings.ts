@@ -1,4 +1,4 @@
-import { Base } from "./base";
+import { Base } from "@app-types/base";
 
 export interface SystemSettings extends Base {
     client_id: string;

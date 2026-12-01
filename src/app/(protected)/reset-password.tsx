@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useAuth } from '../../contexts/AuthContext';
-import { AppInput, EditorialCard, ScreenContainer } from '../../components/ui/Primitives';
-import { NativeActionButton } from '../../components/ui/NativeControls';
-import { RADII, SPACING, useTheme } from '../../theme/tokens';
+import { useAuth } from '@contexts/AuthContext';
+import { AppInput, EditorialCard, ScreenContainer } from '@ui/Primitives';
+import { NativeActionButton } from '@ui/NativeControls';
+import { RADII, SPACING, useTheme } from '@theme/tokens';
 
 export default function ResetPasswordScreen() {
   const { user, changePassword, logout } = useAuth();

@@ -1,4 +1,4 @@
-import type { RagCitation } from '../../lib/api-client';
+import type { RagCitation } from '@lib/api-client';
 
 export type WorkspaceTab = 'chat' | 'issues' | 'materials' | 'quizzes';
 

@@ -1,8 +1,8 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { EditorialCard } from '../ui/Primitives';
-import { RADII, SPACING, useTheme } from '../../theme/tokens';
+import { EditorialCard } from '@ui/Primitives';
+import { RADII, SPACING, useTheme } from '@theme/tokens';
 
 interface MetricTileProps {
   label: string;
@@ -51,32 +51,32 @@ export function MetricTile({ label, value, icon, tone = 'accent', onPress }: Met
 
 const styles = StyleSheet.create({
   tile: {
-    width: '48%',
+    flexBasis: '47%',
     flexGrow: 1,
     gap: SPACING.xs,
-    padding: SPACING.md,
+    padding: SPACING.lg,
   },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 2,
+    marginBottom: SPACING.xs,
   },
   iconWrap: {
-    width: 34,
-    height: 34,
+    width: 36,
+    height: 36,
     borderRadius: RADII.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
   value: {
-    fontSize: 26,
+    fontSize: 28,
     fontWeight: '700',
-    letterSpacing: -0.5,
+    letterSpacing: -0.6,
     fontVariant: ['tabular-nums'],
   },
   label: {
     fontSize: 12,
-    fontWeight: '500',
+    fontWeight: '600',
   },
 });

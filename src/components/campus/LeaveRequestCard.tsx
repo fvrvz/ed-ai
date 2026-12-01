@@ -1,9 +1,9 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import type { LeaveItem } from '../../lib/api-client';
-import { EditorialCard, StatusBadge } from '../ui/Primitives';
-import { NativeActionButton } from '../ui/NativeControls';
-import { SPACING, TYPOGRAPHY, useTheme } from '../../theme/tokens';
+import type { LeaveItem } from '@lib/api-client';
+import { EditorialCard, StatusBadge } from '@ui/Primitives';
+import { NativeActionButton } from '@ui/NativeControls';
+import { SPACING, TYPOGRAPHY, useTheme } from '@theme/tokens';
 
 interface LeaveRequestCardProps {
   leave: LeaveItem;

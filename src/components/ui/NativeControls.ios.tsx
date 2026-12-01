@@ -1,29 +1,22 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import {
-  Button as SwiftButton,
   Host as SwiftHost,
   Picker as SwiftPicker,
   Text as SwiftText,
   Toggle as SwiftToggle,
 } from '@expo/ui/swift-ui';
-import {
-  buttonStyle,
-  controlSize,
-  disabled as disabledMod,
-  pickerStyle,
-  tag,
-  tint,
-} from '@expo/ui/swift-ui/modifiers';
-import type { ThemePreference } from '../../contexts/ThemeContext';
-import { RADII, SPACING, useTheme } from '../../theme/tokens';
+import { disabled as disabledMod, pickerStyle, tag, tint } from '@expo/ui/swift-ui/modifiers';
+import type { ThemePreference } from '@contexts/ThemeContext';
+import { RADII, SPACING, useTheme } from '@theme/tokens';
+import { AppButton } from '@ui/Primitives';
 import {
   THEME_OPTIONS,
   type NativeActionButtonProps,
   type NativeSegmentedTabsProps,
   type NativeSwitchProps,
   type NativeThemeSelectorProps,
-} from './NativeControls.types';
+} from '@ui/NativeControls.types';
 
 export type {
   NativeActionButtonProps,
@@ -40,34 +33,15 @@ export function NativeActionButton({
   loading = false,
   style,
 }: NativeActionButtonProps) {
-  const theme = useTheme();
-  const isDisabled = disabled || loading;
-
-  const swiftStyle =
-    variant === 'primary' || variant === 'danger'
-      ? 'borderedProminent'
-      : variant === 'secondary'
-        ? 'bordered'
-        : 'plain';
-
-  const tintColor = variant === 'danger' ? theme.danger : theme.sage;
-
   return (
-    <View style={[styles.buttonWrap, style]}>
-      <SwiftHost matchContents colorScheme={theme.mode}>
-        <SwiftButton
-          label={loading ? 'Working…' : title}
-          role={variant === 'danger' ? 'destructive' : undefined}
-          onPress={isDisabled ? undefined : onPress}
-          modifiers={[
-            buttonStyle(swiftStyle),
-            controlSize('large'),
-            tint(tintColor),
-            disabledMod(isDisabled),
-          ]}
-        />
-      </SwiftHost>
-    </View>
+    <AppButton
+      label={title}
+      onPress={onPress}
+      variant={variant}
+      disabled={disabled}
+      loading={loading}
+      style={style as never}
+    />
   );
 }
 

@@ -26,14 +26,14 @@ export interface ThemePalette {
 
 export const LIGHT_PALETTE: ThemePalette = {
   mode: 'light',
-  bg: '#F8F9FB',
-  bgElevated: '#F0F2F5',
+  bg: '#F7F8FA',
+  bgElevated: '#EEF0F4',
   card: '#FFFFFF',
-  text: '#111827',
-  textMuted: '#4B5563',
-  textSubtle: '#6B7280',
-  border: '#E5E7EB',
-  borderStrong: '#D1D5DB',
+  text: '#0F172A',
+  textMuted: '#475569',
+  textSubtle: '#64748B',
+  border: '#E2E8F0',
+  borderStrong: '#CBD5E1',
   sage: '#3B5BDB',
   sageSoft: '#EEF2FF',
   terracotta: '#0D9488',
@@ -43,30 +43,30 @@ export const LIGHT_PALETTE: ThemePalette = {
   danger: '#DC2626',
   dangerSoft: '#FEE2E2',
   tabBar: '#FFFFFF',
-  inputBg: '#FFFFFF',
+  inputBg: '#F8FAFC',
   onAccent: '#FFFFFF',
 };
 
 export const DARK_PALETTE: ThemePalette = {
   mode: 'dark',
-  bg: '#0B0D12',
-  bgElevated: '#131720',
-  card: '#161B26',
-  text: '#F3F4F6',
-  textMuted: '#9CA3AF',
-  textSubtle: '#6B7280',
-  border: '#232936',
-  borderStrong: '#333C4D',
+  bg: '#090A0D',
+  bgElevated: '#13151B',
+  card: '#14161C',
+  text: '#F8FAFC',
+  textMuted: '#94A3B8',
+  textSubtle: '#64748B',
+  border: 'rgba(255, 255, 255, 0.08)',
+  borderStrong: 'rgba(255, 255, 255, 0.14)',
   sage: '#6366F1',
-  sageSoft: 'rgba(99, 102, 241, 0.18)',
+  sageSoft: 'rgba(99, 102, 241, 0.16)',
   terracotta: '#2DD4BF',
-  terracottaSoft: 'rgba(45, 212, 191, 0.16)',
+  terracottaSoft: 'rgba(45, 212, 191, 0.14)',
   amber: '#F59E0B',
-  amberSoft: 'rgba(245, 158, 11, 0.16)',
+  amberSoft: 'rgba(245, 158, 11, 0.14)',
   danger: '#F87171',
-  dangerSoft: 'rgba(248, 113, 113, 0.16)',
-  tabBar: '#11151E',
-  inputBg: '#131720',
+  dangerSoft: 'rgba(248, 113, 113, 0.14)',
+  tabBar: '#0E1015',
+  inputBg: '#13151B',
   onAccent: '#FFFFFF',
 };
 
@@ -75,12 +75,12 @@ export const SPACING = {
   sm: 8,
   md: 12,
   lg: 16,
-  xl: 24,
+  xl: 20,
   xxl: 32,
 } as const;
 
 export const RADII = {
-  sm: 8,
+  sm: 10,
   md: 12,
   lg: 16,
   xl: 20,
@@ -116,7 +116,7 @@ export function cardShadow(mode: 'light' | 'dark') {
 }
 
 export function useTheme(): ThemePalette {
-  const { ThemeContext } = require('../contexts/ThemeContext') as typeof import('../contexts/ThemeContext');
+  const { ThemeContext } = require('@contexts/ThemeContext') as typeof import('../contexts/ThemeContext');
   const ctx = React.useContext(ThemeContext);
   const scheme = useColorScheme();
   if (ctx) return ctx.theme;
