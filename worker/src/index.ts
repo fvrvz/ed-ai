@@ -16,6 +16,57 @@ function generateTempPassword(length = 12): string {
   return out;
 }
 
+async function writeAuditLog(
+  db: D1Database,
+  params: {
+    clientId: string;
+    actor: AuthUser;
+    action: string;
+    targetType: string;
+    targetId?: string;
+    targetLabel?: string;
+    details?: Record<string, unknown>;
+  },
+) {
+  const actorName = `${params.actor.firstName} ${params.actor.lastName}`.trim() || params.actor.email;
+  await db
+    .prepare(
+      `INSERT INTO audit_logs (id, client_id, actor_id, actor_name, actor_role, action, target_type, target_id, target_label, details_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(
+      crypto.randomUUID(),
+      params.clientId,
+      params.actor.id,
+      actorName,
+      params.actor.role,
+      params.action,
+      params.targetType,
+      params.targetId ?? null,
+      params.targetLabel ?? null,
+      params.details ? JSON.stringify(params.details) : null,
+    )
+    .run();
+}
+
+async function getUserDelegatedPermissions(db: D1Database, userId: string, clientId: string | null): Promise<string[]> {
+  if (!clientId) return [];
+  const { results } = await db
+    .prepare('SELECT head_permissions_json FROM user_groups WHERE client_id = ? AND head_user_id = ?')
+    .bind(clientId, userId)
+    .all<{ head_permissions_json: string }>();
+  const perms = new Set<string>();
+  for (const row of results) {
+    try {
+      const parsed = JSON.parse(row.head_permissions_json || '[]') as string[];
+      for (const p of parsed) perms.add(p);
+    } catch {
+      // ignore malformed json
+    }
+  }
+  return [...perms];
+}
+
 const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
 app.use(
@@ -143,7 +194,12 @@ app.post('/api/auth/login', async (c) => {
 // Auth Middleware for all remaining /api/* routes
 // ---------------------------------------------------------------------------
 app.use('/api/*', async (c, next) => {
-  if (c.req.path === '/api/health' || c.req.path.startsWith('/api/auth/login') || c.req.path.startsWith('/api/auth/register')) {
+  if (
+    c.req.path === '/api/health' ||
+    c.req.path.startsWith('/api/auth/login') ||
+    c.req.path.startsWith('/api/auth/register') ||
+    c.req.path.startsWith('/api/avatars/')
+  ) {
     return next();
   }
   const auth = c.req.header('Authorization');
@@ -160,7 +216,7 @@ app.use('/api/*', async (c, next) => {
 app.get('/api/auth/me', async (c) => {
   const jwtUser = c.get('user');
   const row = await c.env.DB.prepare(
-    'SELECT id, client_id, email, first_name, last_name, role, must_reset_password FROM users WHERE id = ?',
+    'SELECT id, client_id, email, first_name, last_name, role, phone, avatar_key, date_of_birth, address, bio, must_reset_password FROM users WHERE id = ?',
   )
     .bind(jwtUser.id)
     .first<{
@@ -170,9 +226,15 @@ app.get('/api/auth/me', async (c) => {
       first_name: string;
       last_name: string;
       role: UserRole;
+      phone: string | null;
+      avatar_key: string | null;
+      date_of_birth: string | null;
+      address: string | null;
+      bio: string | null;
       must_reset_password: number;
     }>();
   if (!row) return c.json({ error: 'User not found' }, 404);
+  const delegatedPermissions = await getUserDelegatedPermissions(c.env.DB, row.id, row.client_id);
   return c.json({
     user: {
       id: row.id,
@@ -181,7 +243,110 @@ app.get('/api/auth/me', async (c) => {
       clientId: row.client_id,
       firstName: row.first_name,
       lastName: row.last_name,
+      phone: row.phone,
+      avatarUrl: row.avatar_key ? `/api/avatars/${row.id}?v=${encodeURIComponent(row.avatar_key)}` : null,
+      dateOfBirth: row.date_of_birth,
+      address: row.address,
+      bio: row.bio,
+      delegatedPermissions,
       mustResetPassword: Boolean(row.must_reset_password),
+    },
+  });
+});
+
+app.get('/api/profile', async (c) => {
+  const user = c.get('user');
+  const row = await c.env.DB.prepare(
+    'SELECT id, client_id, email, first_name, last_name, role, phone, avatar_key, date_of_birth, address, bio FROM users WHERE id = ?',
+  )
+    .bind(user.id)
+    .first<{
+      id: string;
+      client_id: string | null;
+      email: string;
+      first_name: string;
+      last_name: string;
+      role: UserRole;
+      phone: string | null;
+      avatar_key: string | null;
+      date_of_birth: string | null;
+      address: string | null;
+      bio: string | null;
+    }>();
+  if (!row) return c.json({ error: 'User not found' }, 404);
+  return c.json({
+    profile: {
+      id: row.id,
+      email: row.email,
+      role: row.role,
+      firstName: row.first_name,
+      lastName: row.last_name,
+      phone: row.phone ?? '',
+      dateOfBirth: row.date_of_birth ?? '',
+      address: row.address ?? '',
+      bio: row.bio ?? '',
+      avatarUrl: row.avatar_key ? `/api/avatars/${row.id}?v=${encodeURIComponent(row.avatar_key)}` : null,
+    },
+  });
+});
+
+app.patch('/api/profile', async (c) => {
+  const user = c.get('user');
+  const body = await c.req.json<{
+    firstName: string;
+    lastName?: string;
+    phone?: string;
+    dateOfBirth?: string;
+    address?: string;
+    bio?: string;
+  }>();
+  if (!body.firstName?.trim()) return c.json({ error: 'First name is required' }, 400);
+
+  await c.env.DB.prepare(
+    'UPDATE users SET first_name = ?, last_name = ?, phone = ?, date_of_birth = ?, address = ?, bio = ? WHERE id = ?',
+  )
+    .bind(
+      body.firstName.trim(),
+      (body.lastName ?? '').trim(),
+      body.phone?.trim() || null,
+      body.dateOfBirth?.trim() || null,
+      body.address?.trim() || null,
+      body.bio?.trim() || null,
+      user.id,
+    )
+    .run();
+
+  return c.json({ ok: true });
+});
+
+app.post('/api/profile/avatar', async (c) => {
+  const user = c.get('user');
+  const form = await c.req.formData();
+  const file = form.get('file');
+  if (!file || typeof file === 'string') return c.json({ error: 'Image file required' }, 400);
+
+  const f = file as unknown as File;
+  const buf = await f.arrayBuffer();
+  const key = `avatars/${user.clientId || 'global'}/${user.id}-${Date.now()}.jpg`;
+  await putStorageObject(c.env, key, buf, f.type || 'image/jpeg');
+  await c.env.DB.prepare('UPDATE users SET avatar_key = ? WHERE id = ?').bind(key, user.id).run();
+
+  return c.json({ avatarUrl: `/api/avatars/${user.id}?v=${encodeURIComponent(key)}` });
+});
+
+app.get('/api/avatars/:userId', async (c) => {
+  const userId = c.req.param('userId');
+  const row = await c.env.DB.prepare('SELECT avatar_key FROM users WHERE id = ?')
+    .bind(userId)
+    .first<{ avatar_key: string | null }>();
+  if (!row?.avatar_key) return c.json({ error: 'Avatar not found' }, 404);
+
+  const obj = await getStorageObject(c.env, c.env.STORAGE_PROVIDER, row.avatar_key);
+  if (!obj) return c.json({ error: 'Avatar missing' }, 404);
+  return new Response(obj.body, {
+    headers: {
+      'Content-Type': obj.contentType || 'image/jpeg',
+      'Cache-Control': 'public, max-age=3600',
     },
   });
 });
@@ -416,6 +581,370 @@ app.post('/api/users', async (c) => {
   return c.json({ id, email: body.email.toLowerCase().trim(), role: body.role, temporaryPassword }, 201);
 });
 
+app.patch('/api/users/:id', async (c) => {
+  const user = c.get('user');
+  const targetId = c.req.param('id');
+  const perms = await getUserDelegatedPermissions(c.env.DB, user.id, user.clientId);
+  const canEdit = ['admin', 'super_admin'].includes(user.role) || (user.role === 'teacher' && perms.includes('onboard_edit_students'));
+  if (!canEdit) return c.json({ error: 'Forbidden' }, 403);
+
+  const target = await c.env.DB.prepare('SELECT id, client_id, email, first_name, last_name, role FROM users WHERE id = ?')
+    .bind(targetId)
+    .first<{ id: string; client_id: string | null; email: string; first_name: string; last_name: string; role: UserRole }>();
+  if (!target) return c.json({ error: 'Member not found' }, 404);
+  if (user.role !== 'super_admin' && target.client_id !== user.clientId) return c.json({ error: 'Forbidden' }, 403);
+  if (user.role === 'teacher' && target.role !== 'student') return c.json({ error: 'Teachers can only edit student details' }, 403);
+
+  const body = await c.req.json<{ firstName?: string; lastName?: string; phone?: string; dateOfBirth?: string; address?: string }>();
+  await c.env.DB.prepare(
+    'UPDATE users SET first_name = COALESCE(?, first_name), last_name = COALESCE(?, last_name), phone = COALESCE(?, phone), date_of_birth = COALESCE(?, date_of_birth), address = COALESCE(?, address) WHERE id = ?',
+  )
+    .bind(body.firstName?.trim() ?? null, body.lastName?.trim() ?? null, body.phone?.trim() ?? null, body.dateOfBirth?.trim() ?? null, body.address?.trim() ?? null, targetId)
+    .run();
+
+  if (target.client_id) {
+    await writeAuditLog(c.env.DB, {
+      clientId: target.client_id,
+      actor: user,
+      action: 'member_updated',
+      targetType: 'user',
+      targetId,
+      targetLabel: `${body.firstName ?? target.first_name} ${body.lastName ?? target.last_name}`.trim(),
+      details: body,
+    });
+  }
+  return c.json({ ok: true });
+});
+
+app.patch('/api/users/:id/status', async (c) => {
+  const user = c.get('user');
+  const targetId = c.req.param('id');
+  const perms = await getUserDelegatedPermissions(c.env.DB, user.id, user.clientId);
+  const canToggle = ['admin', 'super_admin'].includes(user.role) || (user.role === 'teacher' && perms.includes('manage_student_status'));
+  if (!canToggle) return c.json({ error: 'Forbidden' }, 403);
+
+  const target = await c.env.DB.prepare('SELECT id, client_id, email, first_name, last_name, role FROM users WHERE id = ?')
+    .bind(targetId)
+    .first<{ id: string; client_id: string | null; email: string; first_name: string; last_name: string; role: UserRole }>();
+  if (!target) return c.json({ error: 'Member not found' }, 404);
+  if (target.id === user.id) return c.json({ error: 'Cannot disable your own account' }, 400);
+  if (user.role !== 'super_admin' && target.client_id !== user.clientId) return c.json({ error: 'Forbidden' }, 403);
+  if (user.role === 'teacher' && target.role !== 'student') return c.json({ error: 'Teachers can only manage student status' }, 403);
+
+  const body = await c.req.json<{ isActive: boolean }>();
+  await c.env.DB.prepare('UPDATE users SET is_active = ? WHERE id = ?').bind(body.isActive ? 1 : 0, targetId).run();
+
+  if (target.client_id) {
+    await writeAuditLog(c.env.DB, {
+      clientId: target.client_id,
+      actor: user,
+      action: body.isActive ? 'member_activated' : 'member_disabled',
+      targetType: 'user',
+      targetId,
+      targetLabel: `${target.first_name} ${target.last_name} (${target.email})`,
+    });
+  }
+  return c.json({ ok: true });
+});
+
+app.delete('/api/users/:id', async (c) => {
+  const user = c.get('user');
+  const targetId = c.req.param('id');
+  const perms = await getUserDelegatedPermissions(c.env.DB, user.id, user.clientId);
+  const canDelete = ['admin', 'super_admin'].includes(user.role) || (user.role === 'teacher' && perms.includes('manage_student_status'));
+  if (!canDelete) return c.json({ error: 'Forbidden' }, 403);
+
+  const target = await c.env.DB.prepare('SELECT id, client_id, email, first_name, last_name, role FROM users WHERE id = ?')
+    .bind(targetId)
+    .first<{ id: string; client_id: string | null; email: string; first_name: string; last_name: string; role: UserRole }>();
+  if (!target) return c.json({ error: 'Member not found' }, 404);
+  if (target.id === user.id) return c.json({ error: 'Cannot delete your own account' }, 400);
+  if (user.role !== 'super_admin' && target.client_id !== user.clientId) return c.json({ error: 'Forbidden' }, 403);
+  if (user.role === 'teacher' && target.role !== 'student') return c.json({ error: 'Teachers can only remove students' }, 403);
+
+  await c.env.DB.prepare('DELETE FROM group_members WHERE user_id = ?').bind(targetId).run();
+  await c.env.DB.prepare('DELETE FROM users WHERE id = ?').bind(targetId).run();
+
+  if (target.client_id) {
+    await writeAuditLog(c.env.DB, {
+      clientId: target.client_id,
+      actor: user,
+      action: 'member_deleted',
+      targetType: 'user',
+      targetId,
+      targetLabel: `${target.first_name} ${target.last_name} (${target.email})`,
+    });
+  }
+  return c.json({ ok: true });
+});
+
+// ---------------------------------------------------------------------------
+// Organization Structure (Classes / Departments / Delegated Heads)
+// ---------------------------------------------------------------------------
+app.get('/api/org-units', async (c) => {
+  const user = c.get('user');
+  if (!user.clientId && user.role !== 'super_admin') return c.json({ units: [] });
+  const clientId = user.role === 'super_admin' ? c.req.query('clientId') || user.clientId : user.clientId;
+  if (!clientId) return c.json({ units: [] });
+
+  const { results } = await c.env.DB.prepare(
+    `SELECT ug.*,
+      (SELECT first_name || ' ' || last_name FROM users u WHERE u.id = ug.head_user_id) as head_name,
+      (SELECT COUNT(*) FROM group_members gm WHERE gm.group_id = ug.id) as member_count
+     FROM user_groups ug
+     WHERE ug.client_id = ?
+     ORDER BY ug.created_at DESC`,
+  )
+    .bind(clientId)
+    .all<{
+      id: string;
+      name: string;
+      unit_type: string;
+      head_user_id: string | null;
+      head_name: string | null;
+      head_permissions_json: string;
+      member_count: number;
+    }>();
+
+  const { results: memberships } = await c.env.DB.prepare(
+    `SELECT gm.group_id, gm.user_id FROM group_members gm
+     JOIN user_groups ug ON ug.id = gm.group_id
+     WHERE ug.client_id = ?`,
+  )
+    .bind(clientId)
+    .all<{ group_id: string; user_id: string }>();
+
+  const membersByGroup = new Map<string, string[]>();
+  for (const m of memberships) {
+    const arr = membersByGroup.get(m.group_id) || [];
+    arr.push(m.user_id);
+    membersByGroup.set(m.group_id, arr);
+  }
+
+  return c.json({
+    units: results.map((u) => {
+      let permissions: string[] = [];
+      try {
+        permissions = JSON.parse(u.head_permissions_json || '[]') as string[];
+      } catch {
+        permissions = [];
+      }
+      return {
+        ...u,
+        permissions,
+        memberIds: membersByGroup.get(u.id) || [],
+      };
+    }),
+  });
+});
+
+app.post('/api/org-units', async (c) => {
+  const user = c.get('user');
+  if (!['admin', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
+  if (!user.clientId) return c.json({ error: 'Institution required' }, 400);
+
+  const body = await c.req.json<{ name: string; unitType?: string; headUserId?: string | null; permissions?: string[] }>();
+  if (!body.name?.trim()) return c.json({ error: 'Unit name is required' }, 400);
+
+  const id = crypto.randomUUID();
+  const permsJson = JSON.stringify(body.permissions || []);
+  await c.env.DB.prepare(
+    'INSERT INTO user_groups (id, client_id, name, unit_type, head_user_id, head_permissions_json) VALUES (?, ?, ?, ?, ?, ?)',
+  )
+    .bind(id, user.clientId, body.name.trim(), body.unitType || 'class', body.headUserId ?? null, permsJson)
+    .run();
+
+  await writeAuditLog(c.env.DB, {
+    clientId: user.clientId,
+    actor: user,
+    action: 'org_unit_created',
+    targetType: 'org_unit',
+    targetId: id,
+    targetLabel: body.name.trim(),
+    details: { unitType: body.unitType || 'class', headUserId: body.headUserId ?? null, permissions: body.permissions || [] },
+  });
+
+  return c.json({ id, name: body.name.trim() }, 201);
+});
+
+app.patch('/api/org-units/:id', async (c) => {
+  const user = c.get('user');
+  if (!['admin', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
+  const id = c.req.param('id');
+
+  const existing = await c.env.DB.prepare('SELECT id, client_id, name FROM user_groups WHERE id = ?')
+    .bind(id)
+    .first<{ id: string; client_id: string; name: string }>();
+  if (!existing) return c.json({ error: 'Unit not found' }, 404);
+  if (user.role !== 'super_admin' && existing.client_id !== user.clientId) return c.json({ error: 'Forbidden' }, 403);
+
+  const body = await c.req.json<{
+    name?: string;
+    unitType?: string;
+    headUserId?: string | null;
+    permissions?: string[];
+    memberIds?: string[];
+  }>();
+
+  await c.env.DB.prepare(
+    `UPDATE user_groups SET
+      name = COALESCE(?, name),
+      unit_type = COALESCE(?, unit_type),
+      head_user_id = ?,
+      head_permissions_json = COALESCE(?, head_permissions_json)
+     WHERE id = ?`,
+  )
+    .bind(
+      body.name?.trim() ?? null,
+      body.unitType ?? null,
+      body.headUserId === undefined ? null : body.headUserId,
+      body.permissions ? JSON.stringify(body.permissions) : null,
+      id,
+    )
+    .run();
+
+  if (Array.isArray(body.memberIds)) {
+    await c.env.DB.prepare('DELETE FROM group_members WHERE group_id = ?').bind(id).run();
+    for (const uid of body.memberIds) {
+      await c.env.DB.prepare('INSERT OR IGNORE INTO group_members (group_id, user_id) VALUES (?, ?)').bind(id, uid).run();
+    }
+  }
+
+  await writeAuditLog(c.env.DB, {
+    clientId: existing.client_id,
+    actor: user,
+    action: 'org_unit_updated',
+    targetType: 'org_unit',
+    targetId: id,
+    targetLabel: body.name?.trim() || existing.name,
+    details: { headUserId: body.headUserId, permissions: body.permissions, memberCount: body.memberIds?.length },
+  });
+
+  return c.json({ ok: true });
+});
+
+// ---------------------------------------------------------------------------
+// Institution Analytics & Audit Logs
+// ---------------------------------------------------------------------------
+app.get('/api/analytics/institution', async (c) => {
+  const user = c.get('user');
+  if (!['admin', 'teacher', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
+  const clientId = user.role === 'super_admin' ? c.req.query('clientId') || user.clientId : user.clientId;
+  if (!clientId) return c.json({ summary: {}, attendanceBreakdown: {}, leaveBreakdown: {}, unitStats: [] });
+
+  const groupId = c.req.query('groupId') || '';
+
+  const userRows = groupId
+    ? await c.env.DB.prepare(
+        `SELECT u.role, u.is_active FROM users u
+         JOIN group_members gm ON gm.user_id = u.id
+         WHERE u.client_id = ? AND gm.group_id = ?`,
+      )
+        .bind(clientId, groupId)
+        .all<{ role: string; is_active: number }>()
+    : await c.env.DB.prepare('SELECT role, is_active FROM users WHERE client_id = ?')
+        .bind(clientId)
+        .all<{ role: string; is_active: number }>();
+
+  let activeStudents = 0;
+  let disabledStudents = 0;
+  let totalStaff = 0;
+  for (const r of userRows.results) {
+    if (r.role === 'student' || r.role === 'parent') {
+      if (r.is_active) activeStudents++;
+      else disabledStudents++;
+    } else {
+      totalStaff++;
+    }
+  }
+
+  const attRows = groupId
+    ? await c.env.DB.prepare(
+        `SELECT ar.status, COUNT(*) as cnt FROM attendance_records ar
+         JOIN group_members gm ON gm.user_id = ar.student_id
+         WHERE ar.client_id = ? AND gm.group_id = ?
+         GROUP BY ar.status`,
+      )
+        .bind(clientId, groupId)
+        .all<{ status: string; cnt: number }>()
+    : await c.env.DB.prepare('SELECT status, COUNT(*) as cnt FROM attendance_records WHERE client_id = ? GROUP BY status')
+        .bind(clientId)
+        .all<{ status: string; cnt: number }>();
+
+  const attMap: Record<string, number> = { present: 0, absent: 0, late: 0 };
+  for (const a of attRows.results) attMap[a.status] = a.cnt;
+
+  const leaveRows = groupId
+    ? await c.env.DB.prepare(
+        `SELECT lr.status, COUNT(*) as cnt FROM leave_requests lr
+         JOIN group_members gm ON gm.user_id = lr.student_id
+         WHERE lr.client_id = ? AND gm.group_id = ?
+         GROUP BY lr.status`,
+      )
+        .bind(clientId, groupId)
+        .all<{ status: string; cnt: number }>()
+    : await c.env.DB.prepare('SELECT status, COUNT(*) as cnt FROM leave_requests WHERE client_id = ? GROUP BY status')
+        .bind(clientId)
+        .all<{ status: string; cnt: number }>();
+
+  const leaveMap: Record<string, number> = { pending: 0, approved: 0, rejected: 0 };
+  for (const l of leaveRows.results) leaveMap[l.status] = l.cnt;
+
+  const { results: unitRows } = await c.env.DB.prepare(
+    `SELECT ug.id, ug.name, ug.unit_type,
+      (SELECT COUNT(*) FROM group_members gm WHERE gm.group_id = ug.id) as member_count,
+      (SELECT COUNT(*) FROM attendance_records ar JOIN group_members gm2 ON gm2.user_id = ar.student_id WHERE gm2.group_id = ug.id AND ar.status = 'present') as present_cnt,
+      (SELECT COUNT(*) FROM attendance_records ar2 JOIN group_members gm3 ON gm3.user_id = ar2.student_id WHERE gm3.group_id = ug.id) as total_att
+     FROM user_groups ug WHERE ug.client_id = ? ORDER BY ug.name ASC`,
+  )
+    .bind(clientId)
+    .all<{ id: string; name: string; unit_type: string; member_count: number; present_cnt: number; total_att: number }>();
+
+  return c.json({
+    summary: {
+      totalMembers: activeStudents + disabledStudents + totalStaff,
+      activeStudents,
+      disabledStudents,
+      totalStaff,
+    },
+    attendanceBreakdown: {
+      present: attMap.present,
+      absent: attMap.absent,
+      late: attMap.late,
+      total: attMap.present + attMap.absent + attMap.late,
+    },
+    leaveBreakdown: {
+      pending: leaveMap.pending,
+      approved: leaveMap.approved,
+      rejected: leaveMap.rejected,
+      total: leaveMap.pending + leaveMap.approved + leaveMap.rejected,
+    },
+    unitStats: unitRows.map((u) => ({
+      id: u.id,
+      name: u.name,
+      unitType: u.unit_type,
+      memberCount: u.member_count,
+      attendanceRate: u.total_att > 0 ? Math.round((u.present_cnt / u.total_att) * 100) : 100,
+    })),
+  });
+});
+
+app.get('/api/audit-logs', async (c) => {
+  const user = c.get('user');
+  const perms = await getUserDelegatedPermissions(c.env.DB, user.id, user.clientId);
+  const canView = ['admin', 'super_admin'].includes(user.role) || (user.role === 'teacher' && perms.includes('view_audit_logs'));
+  if (!canView) return c.json({ error: 'Forbidden' }, 403);
+  if (!user.clientId && user.role !== 'super_admin') return c.json({ logs: [] });
+
+  const clientId = user.role === 'super_admin' ? c.req.query('clientId') || user.clientId : user.clientId;
+  const { results } = await c.env.DB.prepare(
+    'SELECT * FROM audit_logs WHERE client_id = ? ORDER BY created_at DESC LIMIT 60',
+  )
+    .bind(clientId)
+    .all();
+  return c.json({ logs: results });
+});
+
 // ---------------------------------------------------------------------------
 // Courses & Assignments
 // ---------------------------------------------------------------------------
@@ -467,6 +996,14 @@ app.post('/api/courses', async (c) => {
   )
     .bind(id, user.clientId, user.id, body.title.trim(), body.description ?? '', body.socraticMode ? 1 : 0, body.isPublished ? 1 : 0)
     .run();
+  await writeAuditLog(c.env.DB, {
+    clientId: user.clientId,
+    actor: user,
+    action: 'course_created',
+    targetType: 'course',
+    targetId: id,
+    targetLabel: body.title.trim(),
+  });
   return c.json({ id, title: body.title.trim() }, 201);
 });
 

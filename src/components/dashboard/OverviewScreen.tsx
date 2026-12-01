@@ -8,11 +8,12 @@ import { api } from '@lib/api-client';
 import { EditorialCard, ScreenContainer } from '@ui/Primitives';
 import { MetricGridSkeleton } from '@ui/Skeleton';
 import { MetricTile } from '@components/dashboard/MetricTile';
+import { InstitutionDashboardSection } from '@components/analytics/InstitutionDashboardSection';
 import { UserMenuButton } from '@components/navigation/UserMenuButton';
 import { RADII, SPACING, useTheme } from '@theme/tokens';
 
 export const OverviewScreen: React.FC = () => {
-  const { user, isAdmin, isTeacher, isSuperAdmin } = useAuth();
+  const { user, isAdmin, isTeacher, isSuperAdmin, hasPermission } = useAuth();
   const theme = useTheme();
   const router = useRouter();
   const isStaff = isAdmin || isTeacher || isSuperAdmin;
@@ -63,6 +64,30 @@ export const OverviewScreen: React.FC = () => {
             iconColor: theme.amber,
             route: '/(protected)/people',
           },
+          ...(isAdmin || isSuperAdmin
+            ? [
+                {
+                  title: 'Organization & Heads',
+                  subtitle: 'Classes, departments & delegated permissions',
+                  icon: 'git-network-outline' as const,
+                  iconBg: theme.sageSoft,
+                  iconColor: theme.sage,
+                  route: '/(protected)/organization',
+                },
+              ]
+            : []),
+          ...(hasPermission('view_audit_logs')
+            ? [
+                {
+                  title: 'Audit History',
+                  subtitle: 'Critical changes across students & courses',
+                  icon: 'time-outline' as const,
+                  iconBg: theme.terracottaSoft,
+                  iconColor: theme.terracotta,
+                  route: '/(protected)/audit-logs',
+                },
+              ]
+            : []),
         ]
       : []),
   ];
@@ -166,6 +191,8 @@ export const OverviewScreen: React.FC = () => {
           </Pressable>
         ))}
       </EditorialCard>
+
+      {isStaff ? <InstitutionDashboardSection /> : null}
     </ScreenContainer>
   );
 };
