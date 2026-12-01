@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@lib/api-client';
-import { BarChartCard } from '@components/analytics/BarChartCard';
+import { VerticalBarChartCard } from '@components/analytics/VerticalBarChartCard';
+import { LineAreaChartCard } from '@components/analytics/LineAreaChartCard';
 import { ListSkeleton } from '@ui/Skeleton';
 import { RADII, SPACING, useTheme } from '@theme/tokens';
 
@@ -71,8 +72,8 @@ export function InstitutionDashboardSection() {
         <ListSkeleton rows={2} />
       ) : (
         <>
-          <BarChartCard
-            title="Attendance & Leave Distribution"
+          <VerticalBarChartCard
+            title="Attendance & Leave Columns"
             subtitle={`${data.summary.activeStudents} active students · ${data.summary.totalStaff} staff · ${data.summary.disabledStudents} disabled`}
             data={[
               {
@@ -94,23 +95,28 @@ export function InstitutionDashboardSection() {
                 color: theme.amber,
               },
               {
-                label: 'Approved Leaves',
+                label: 'Approved',
                 value: data.leaveBreakdown.approved,
                 maxValue: Math.max(1, data.leaveBreakdown.total),
                 color: theme.sage,
+              },
+              {
+                label: 'Pending',
+                value: data.leaveBreakdown.pending,
+                maxValue: Math.max(1, data.leaveBreakdown.total),
+                color: theme.textMuted,
               },
             ]}
           />
 
           {data.unitStats.length > 0 && !selectedGroupId ? (
-            <BarChartCard
-              title="Attendance by Class / Department"
-              subtitle="Comparison across organizational units"
-              data={data.unitStats.map((u) => ({
-                label: `${u.name} (${u.memberCount})`,
+            <LineAreaChartCard
+              title="Unit Attendance Trend"
+              subtitle="Tap any unit below to inspect its rate"
+              color={theme.sage}
+              points={data.unitStats.map((u) => ({
+                label: u.name.slice(0, 8),
                 value: u.attendanceRate,
-                maxValue: 100,
-                color: theme.sage,
                 suffix: '%',
               }))}
             />

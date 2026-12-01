@@ -9,7 +9,8 @@ import { FadeInView, triggerLayoutTransition } from '@ui/Motion';
 import { NativeActionButton } from '@ui/NativeControls';
 import { ListSkeleton, MetricGridSkeleton } from '@ui/Skeleton';
 import { MetricTile } from '@components/dashboard/MetricTile';
-import { BarChartCard } from '@components/analytics/BarChartCard';
+import { VerticalBarChartCard } from '@components/analytics/VerticalBarChartCard';
+import { LineAreaChartCard } from '@components/analytics/LineAreaChartCard';
 import { UserMenuButton } from '@components/navigation/UserMenuButton';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@theme/tokens';
 
@@ -120,16 +121,26 @@ export default function SuperAdminHomeScreen() {
 
       {clients.length > 0 ? (
         <FadeInView delay={120}>
-          <BarChartCard
-            title="Members by Institution"
-            subtitle="Tap an institution bar for details"
-            data={clients.slice(0, 6).map((c) => ({
-              label: c.name,
-              value: c.user_count,
-              color: theme.sage,
-              detail: `${c.code} · ${c.user_count} members · ${c.course_count} courses`,
-            }))}
-          />
+          <View style={{ gap: SPACING.md }}>
+            <VerticalBarChartCard
+              title="Members by Institution"
+              subtitle="Tap a column to inspect"
+              data={clients.slice(0, 5).map((c) => ({
+                label: c.code,
+                value: c.user_count,
+                color: theme.sage,
+              }))}
+            />
+            <LineAreaChartCard
+              title="Courses Across Institutions"
+              subtitle="Active course distribution"
+              color={theme.terracotta}
+              points={clients.slice(0, 6).map((c) => ({
+                label: c.code,
+                value: c.course_count,
+              }))}
+            />
+          </View>
         </FadeInView>
       ) : null}
 
