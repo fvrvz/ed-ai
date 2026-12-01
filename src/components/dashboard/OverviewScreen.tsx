@@ -1,11 +1,11 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@contexts/AuthContext';
 import { api } from '@lib/api-client';
-import { EditorialCard, ScreenContainer, SectionHeading, StatusBadge } from '@ui/Primitives';
+import { EditorialCard, ScreenContainer } from '@ui/Primitives';
 import { MetricTile } from '@components/dashboard/MetricTile';
 import { RADII, SPACING, useTheme } from '@theme/tokens';
 
@@ -22,23 +22,97 @@ export const OverviewScreen: React.FC = () => {
   });
 
   const ov = data?.overview;
+  const attendance = ov?.attendancePercentage ?? 100;
+  const initials = (user?.firstName?.[0] || 'E').toUpperCase();
+
+  const quickActions: Array<{
+    title: string;
+    subtitle: string;
+    icon: keyof typeof Ionicons.glyphMap;
+    iconBg: string;
+    iconColor: string;
+    route: string;
+  }> = [
+    {
+      title: 'Courses & Study Assistant',
+      subtitle: 'Notes, practice quizzes, and Q&A',
+      icon: 'library-outline',
+      iconBg: theme.sageSoft,
+      iconColor: theme.sage,
+      route: `${basePath}/courses`,
+    },
+    {
+      title: 'Campus & Leaves',
+      subtitle: isStaff ? 'Review student leave requests & logs' : 'Request leave and track attendance',
+      icon: 'calendar-clear-outline',
+      iconBg: theme.terracottaSoft,
+      iconColor: theme.terracotta,
+      route: `${basePath}/campus`,
+    },
+    ...(isStaff
+      ? [
+          {
+            title: isAdmin || isSuperAdmin ? 'People & Onboarding' : 'Students',
+            subtitle:
+              isAdmin || isSuperAdmin
+                ? 'Manage faculty, students, and invites'
+                : 'Add students and view class directory',
+            icon: 'people-outline' as const,
+            iconBg: theme.amberSoft,
+            iconColor: theme.amber,
+            route: '/(protected)/people',
+          },
+        ]
+      : []),
+  ];
 
   return (
     <ScreenContainer>
       <View style={styles.headerRow}>
         <View style={{ flex: 1 }}>
-          <SectionHeading
-            title={`Hello, ${user?.firstName || 'Scholar'}`}
-            subtitle="Your courses, attendance, and academic progress."
-          />
+          <Text style={[styles.eyebrow, { color: theme.textMuted }]}>
+            {isStaff ? 'Faculty Workspace' : 'Student Workspace'}
+          </Text>
+          <Text style={[styles.greeting, { color: theme.text }]}>
+            Hello, {user?.firstName || 'Scholar'}
+          </Text>
         </View>
-        <StatusBadge label={user?.role || 'member'} tone="sage" />
+        <Pressable
+          onPress={() => router.push(`${basePath}/settings` as never)}
+          style={[styles.avatar, { backgroundColor: theme.sageSoft, borderColor: theme.border }]}
+        >
+          <Text style={[styles.avatarText, { color: theme.sage }]}>{initials}</Text>
+        </Pressable>
       </View>
+
+      <Pressable
+        onPress={() => router.push(`${basePath}/courses` as never)}
+        style={({ pressed }) => [
+          styles.heroCard,
+          { backgroundColor: theme.mode === 'dark' ? '#1E2433' : '#0F172A' },
+          pressed && { opacity: 0.94, transform: [{ scale: 0.99 }] },
+        ]}
+      >
+        <View style={styles.heroTop}>
+          <View style={styles.heroPill}>
+            <Ionicons name="sparkles" size={12} color="#A5B4FC" />
+            <Text style={styles.heroPillText}>Academic Pulse</Text>
+          </View>
+          <Ionicons name="arrow-forward-circle-outline" size={22} color="#CBD5E1" />
+        </View>
+        <Text style={styles.heroMetric}>{attendance}% Attendance</Text>
+        <Text style={styles.heroSub}>
+          {ov?.totalCourses ?? 0} active courses · {ov?.openIssues ?? 0} open questions
+        </Text>
+        <View style={styles.heroTrack}>
+          <View style={[styles.heroFill, { width: `${Math.min(100, attendance)}%` }]} />
+        </View>
+      </Pressable>
 
       <View style={styles.grid}>
         <MetricTile
           label="Attendance"
-          value={`${ov?.attendancePercentage ?? 100}%`}
+          value={`${attendance}%`}
           icon="calendar-outline"
           tone="accent"
           onPress={() => router.push(`${basePath}/campus` as never)}
@@ -60,38 +134,37 @@ export const OverviewScreen: React.FC = () => {
         <MetricTile
           label="Quiz Average"
           value={`${ov?.quizAveragePercentage ?? 0}%`}
-          icon="sparkles-outline"
+          icon="trophy-outline"
           tone="accent"
           onPress={() => router.push(`${basePath}/courses` as never)}
         />
       </View>
 
-      <Text style={[styles.sectionLabel, { color: theme.textMuted }]}>Quick Actions</Text>
+      <Text style={[styles.sectionLabel, { color: theme.textMuted }]}>Workspace</Text>
 
-      <EditorialCard style={styles.actionRow} onPress={() => router.push(`${basePath}/courses` as never)}>
-        <View style={[styles.actionIcon, { backgroundColor: theme.sageSoft }]}>
-          <Ionicons name="library-outline" size={18} color={theme.sage} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.actionTitle, { color: theme.text }]}>Open Courses</Text>
-          <Text style={[styles.actionSub, { color: theme.textMuted }]}>
-            Study assistant, notes, quizzes, and course issues
-          </Text>
-        </View>
-        <Ionicons name="chevron-forward" size={18} color={theme.textSubtle} />
-      </EditorialCard>
-
-      <EditorialCard style={styles.actionRow} onPress={() => router.push(`${basePath}/campus` as never)}>
-        <View style={[styles.actionIcon, { backgroundColor: theme.terracottaSoft }]}>
-          <Ionicons name="calendar-clear-outline" size={18} color={theme.terracotta} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.actionTitle, { color: theme.text }]}>Attendance &amp; Leaves</Text>
-          <Text style={[styles.actionSub, { color: theme.textMuted }]}>
-            {isStaff ? 'Review student leave requests & logs' : 'Request leave and check attendance'}
-          </Text>
-        </View>
-        <Ionicons name="chevron-forward" size={18} color={theme.textSubtle} />
+      <EditorialCard style={styles.groupedCard}>
+        {quickActions.map((item, idx) => (
+          <Pressable
+            key={item.title}
+            onPress={() => router.push(item.route as never)}
+            style={({ pressed }) => [
+              styles.listRow,
+              idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border },
+              pressed && { backgroundColor: theme.bgElevated },
+            ]}
+          >
+            <View style={[styles.actionIcon, { backgroundColor: item.iconBg }]}>
+              <Ionicons name={item.icon} size={18} color={item.iconColor} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.actionTitle, { color: theme.text }]}>{item.title}</Text>
+              <Text style={[styles.actionSub, { color: theme.textMuted }]} numberOfLines={1}>
+                {item.subtitle}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={theme.textSubtle} />
+          </Pressable>
+        ))}
       </EditorialCard>
     </ScreenContainer>
   );
@@ -100,9 +173,78 @@ export const OverviewScreen: React.FC = () => {
 const styles = StyleSheet.create({
   headerRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
+    gap: SPACING.md,
+  },
+  eyebrow: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  greeting: {
+    fontSize: 28,
+    fontWeight: '700',
+    letterSpacing: -0.6,
+    marginTop: 2,
+  },
+  avatar: {
+    width: 42,
+    height: 42,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  heroCard: {
+    borderRadius: RADII.xl,
+    padding: SPACING.xl,
     gap: SPACING.sm,
+  },
+  heroTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  heroPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: RADII.pill,
+  },
+  heroPillText: {
+    color: '#E0E7FF',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  heroMetric: {
+    color: '#FFFFFF',
+    fontSize: 26,
+    fontWeight: '700',
+    letterSpacing: -0.5,
+    marginTop: 4,
+  },
+  heroSub: {
+    color: '#94A3B8',
+    fontSize: 13,
+  },
+  heroTrack: {
+    height: 6,
+    borderRadius: RADII.pill,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    overflow: 'hidden',
+    marginTop: 6,
+  },
+  heroFill: {
+    height: '100%',
+    borderRadius: RADII.pill,
+    backgroundColor: '#818CF8',
   },
   grid: {
     flexDirection: 'row',
@@ -113,13 +255,18 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     textTransform: 'uppercase',
-    letterSpacing: 0.6,
-    marginTop: SPACING.xs,
+    letterSpacing: 0.7,
   },
-  actionRow: {
+  groupedCard: {
+    padding: 0,
+    overflow: 'hidden',
+  },
+  listRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.md,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md + 2,
   },
   actionIcon: {
     width: 38,

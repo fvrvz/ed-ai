@@ -1,0 +1,316 @@
+import React, { useState } from 'react';
+import { Alert, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Ionicons } from '@expo/vector-icons';
+import { useAuth } from '@contexts/AuthContext';
+import { api, type UserRole } from '@lib/api-client';
+import {
+  AppInput,
+  EditorialCard,
+  ScreenContainer,
+  StatusBadge,
+} from '@ui/Primitives';
+import { NativeActionButton } from '@ui/NativeControls';
+import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@theme/tokens';
+
+export default function PeopleDirectoryScreen() {
+  const { isAdmin, isSuperAdmin } = useAuth();
+  const canManageInstitution = isAdmin || isSuperAdmin;
+  const theme = useTheme();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+
+  const [newEmail, setNewEmail] = useState('');
+  const [newFirst, setNewFirst] = useState('');
+  const [newLast, setNewLast] = useState('');
+  const [newRole, setNewRole] = useState<UserRole>('student');
+  const [addingUser, setAddingUser] = useState(false);
+  const [createdCreds, setCreatedCreds] = useState<{
+    email: string;
+    temporaryPassword: string;
+    role: string;
+  } | null>(null);
+
+  const usersQuery = useQuery({
+    queryKey: ['users'],
+    queryFn: () => api.listUsers(),
+  });
+
+  const handleOnboardUser = async () => {
+    if (!newEmail.trim() || !newFirst.trim()) {
+      Alert.alert('Missing Details', 'First name and email are required.');
+      return;
+    }
+    setAddingUser(true);
+    try {
+      const assignedRole: UserRole = canManageInstitution ? newRole : 'student';
+      const res = await api.createUser({
+        email: newEmail.trim(),
+        firstName: newFirst.trim(),
+        lastName: newLast.trim(),
+        role: assignedRole,
+      });
+      setCreatedCreds({
+        email: res.email,
+        temporaryPassword: res.temporaryPassword,
+        role: res.role,
+      });
+      setNewEmail('');
+      setNewFirst('');
+      setNewLast('');
+      queryClient.invalidateQueries({ queryKey: ['users'] });
+    } catch (err) {
+      Alert.alert('Error', err instanceof Error ? err.message : 'Failed to add member');
+    } finally {
+      setAddingUser(false);
+    }
+  };
+
+  const handleShareCreds = async () => {
+    if (!createdCreds) return;
+    await Share.share({
+      message: `Your EdAI ${createdCreds.role} account is ready.\nEmail: ${createdCreds.email}\nTemporary Password: ${createdCreds.temporaryPassword}\nYou will be asked to set a new password on your first sign-in.`,
+    });
+  };
+
+  const roleChoices: UserRole[] = canManageInstitution ? ['student', 'teacher'] : ['student'];
+  const users = usersQuery.data?.users || [];
+
+  return (
+    <ScreenContainer keyboardAware>
+      <View style={styles.topBar}>
+        <Pressable onPress={() => router.back()} style={styles.backBtn} hitSlop={8}>
+          <Ionicons name="arrow-back" size={20} color={theme.text} />
+        </Pressable>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.title, { color: theme.text }]}>
+            {canManageInstitution ? 'People & Onboarding' : 'Students'}
+          </Text>
+          <Text style={[styles.subtitle, { color: theme.textMuted }]}>
+            {canManageInstitution
+              ? 'Add faculty or students with unique one-time credentials.'
+              : 'Add students to your institution with unique one-time credentials.'}
+          </Text>
+        </View>
+      </View>
+
+      {createdCreds ? (
+        <EditorialCard style={[styles.credsCard, { borderColor: theme.sage }]}>
+          <View style={styles.rowBetween}>
+            <StatusBadge label="One-Time Credentials" tone="sage" />
+            <Pressable onPress={() => setCreatedCreds(null)} hitSlop={8}>
+              <Ionicons name="close" size={18} color={theme.textMuted} />
+            </Pressable>
+          </View>
+          <Text style={[styles.credsText, { color: theme.text }]}>{createdCreds.email}</Text>
+          <View style={[styles.pwBox, { backgroundColor: theme.bgElevated }]}>
+            <Text style={[styles.pwLabel, { color: theme.textMuted }]}>Temporary Password</Text>
+            <Text style={[styles.pwValue, { color: theme.text, fontFamily: TYPOGRAPHY.mono }]}>
+              {createdCreds.temporaryPassword}
+            </Text>
+          </View>
+          <NativeActionButton title="Share Credentials" onPress={handleShareCreds} />
+        </EditorialCard>
+      ) : null}
+
+      <EditorialCard style={styles.card}>
+        <View style={styles.titleIconRow}>
+          <Ionicons name="person-add-outline" size={18} color={theme.sage} />
+          <Text style={[styles.cardTitle, { color: theme.text }]}>
+            {canManageInstitution ? 'Add Member' : 'Add Student'}
+          </Text>
+        </View>
+
+        {roleChoices.length > 1 ? (
+          <View style={styles.roleRow}>
+            {roleChoices.map((r) => {
+              const active = newRole === r;
+              return (
+                <Pressable
+                  key={r}
+                  onPress={() => setNewRole(r)}
+                  style={[
+                    styles.roleChip,
+                    {
+                      borderColor: active ? theme.sage : theme.borderStrong,
+                      backgroundColor: active ? theme.sageSoft : theme.bgElevated,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.roleText, { color: active ? theme.sage : theme.text }]}>
+                    {r === 'teacher' ? 'Teacher' : 'Student'}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
+
+        <View style={styles.roleRow}>
+          <View style={{ flex: 1 }}>
+            <AppInput placeholder="First name" value={newFirst} onChangeText={setNewFirst} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <AppInput placeholder="Last name" value={newLast} onChangeText={setNewLast} />
+          </View>
+        </View>
+        <AppInput
+          placeholder="Email address"
+          autoCapitalize="none"
+          keyboardType="email-address"
+          value={newEmail}
+          onChangeText={setNewEmail}
+        />
+        <NativeActionButton
+          title={addingUser ? 'Creating…' : 'Generate Invite & Create'}
+          loading={addingUser}
+          onPress={handleOnboardUser}
+        />
+      </EditorialCard>
+
+      <Text style={[styles.sectionLabel, { color: theme.textMuted }]}>
+        Directory ({users.length})
+      </Text>
+
+      <EditorialCard style={styles.listCard}>
+        {users.map((u, idx) => (
+          <View
+            key={u.id}
+            style={[
+              styles.listRow,
+              idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border },
+            ]}
+          >
+            <View style={[styles.avatar, { backgroundColor: theme.sageSoft }]}>
+              <Text style={[styles.avatarText, { color: theme.sage }]}>
+                {(u.first_name?.[0] || 'U').toUpperCase()}
+              </Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.memberName, { color: theme.text }]}>
+                {u.first_name} {u.last_name}
+              </Text>
+              <Text style={[styles.memberEmail, { color: theme.textMuted }]}>{u.email}</Text>
+            </View>
+            <StatusBadge label={u.role} tone="sage" />
+          </View>
+        ))}
+      </EditorialCard>
+    </ScreenContainer>
+  );
+}
+
+const styles = StyleSheet.create({
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  backBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  title: {
+    fontSize: 22,
+    fontWeight: '700',
+    letterSpacing: -0.4,
+  },
+  subtitle: {
+    fontSize: 12,
+    marginTop: 2,
+  },
+  credsCard: {
+    gap: SPACING.sm,
+    borderWidth: 1.5,
+  },
+  credsText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  pwBox: {
+    borderRadius: RADII.md,
+    padding: SPACING.md,
+    gap: 2,
+  },
+  pwLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  pwValue: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  card: {
+    gap: SPACING.sm,
+  },
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  titleIconRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+  },
+  cardTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  roleRow: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+  },
+  roleChip: {
+    flex: 1,
+    minHeight: 40,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  roleText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  sectionLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+  },
+  listCard: {
+    padding: 0,
+    overflow: 'hidden',
+  },
+  listRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.md,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
+  },
+  avatar: {
+    width: 36,
+    height: 36,
+    borderRadius: RADII.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  memberName: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  memberEmail: {
+    fontSize: 12,
+  },
+});

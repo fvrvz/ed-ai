@@ -176,7 +176,7 @@ export const api = {
     adminFirstName?: string;
     adminLastName?: string;
   }) =>
-    request<{ id: string; name: string; code: string }>('/api/clients', {
+    request<{ id: string; name: string; code: string; adminTempPassword?: string }>('/api/clients', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
@@ -201,8 +201,18 @@ export const api = {
   // Users
   listUsers: () =>
     request<{ users: Array<{ id: string; email: string; first_name: string; last_name: string; role: UserRole; is_active: number }> }>('/api/users'),
-  createUser: (payload: { email: string; password: string; firstName: string; lastName: string; role: UserRole; phone?: string }) =>
-    request<{ id: string }>('/api/users', { method: 'POST', body: JSON.stringify(payload) }),
+  createUser: (payload: {
+    email: string;
+    password?: string;
+    firstName: string;
+    lastName: string;
+    role: UserRole;
+    phone?: string;
+  }) =>
+    request<{ id: string; email: string; role: UserRole; temporaryPassword: string }>('/api/users', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
   // Courses
   listCourses: () => request<{ courses: CourseItem[] }>('/api/courses'),

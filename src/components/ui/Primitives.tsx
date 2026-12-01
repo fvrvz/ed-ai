@@ -5,6 +5,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  StyleProp,
   StyleSheet,
   Text,
   TextInput,
@@ -56,7 +57,7 @@ export const ScreenContainer: React.FC<{
 
 export const EditorialCard: React.FC<{
   children: React.ReactNode;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
   onPress?: () => void;
 }> = ({ children, style, onPress }) => {
   const theme = useTheme();

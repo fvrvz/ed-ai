@@ -5,6 +5,17 @@ import { hashPassword, signJwt, verifyJwt, verifyPassword } from './lib/crypto';
 import { deleteStorageObject, getStorageObject, putStorageObject } from './lib/storage';
 import { callServerLlm, embedTexts, searchCourseVectors, type RagCitation } from './lib/rag';
 
+function generateTempPassword(length = 12): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
+  const bytes = new Uint8Array(length);
+  crypto.getRandomValues(bytes);
+  let out = '';
+  for (let i = 0; i < length; i++) {
+    out += chars[bytes[i] % chars.length];
+  }
+  return out;
+}
+
 const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
 app.use(
@@ -255,8 +266,10 @@ app.post('/api/clients', async (c) => {
   await c.env.DB.prepare('INSERT INTO clients (id, name, code) VALUES (?, ?, ?)').bind(id, body.name.trim(), code).run();
   await c.env.DB.prepare('INSERT INTO client_settings (id, client_id) VALUES (?, ?)').bind(crypto.randomUUID(), id).run();
 
+  let adminTempPassword: string | undefined;
   if (body.adminEmail?.trim()) {
-    const pwHash = await hashPassword(body.adminPassword || 'Edai@2026');
+    adminTempPassword = body.adminPassword?.trim() || generateTempPassword();
+    const pwHash = await hashPassword(adminTempPassword);
     await c.env.DB.prepare(
       'INSERT INTO users (id, client_id, email, password_hash, first_name, last_name, role, must_reset_password) VALUES (?, ?, ?, ?, ?, ?, ?, 1)',
     )
@@ -272,7 +285,7 @@ app.post('/api/clients', async (c) => {
       .run();
   }
 
-  return c.json({ id, name: body.name.trim(), code }, 201);
+  return c.json({ id, name: body.name.trim(), code, adminTempPassword }, 201);
 });
 
 app.get('/api/institution', async (c) => {
@@ -392,14 +405,15 @@ app.post('/api/users', async (c) => {
   if (!targetClientId) return c.json({ error: 'clientId required' }, 400);
 
   const id = crypto.randomUUID();
-  const pwHash = await hashPassword(body.password || 'Edai@2026');
+  const temporaryPassword = body.password?.trim() || generateTempPassword();
+  const pwHash = await hashPassword(temporaryPassword);
   await c.env.DB.prepare(
     'INSERT INTO users (id, client_id, email, password_hash, first_name, last_name, role, phone, must_reset_password) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)',
   )
     .bind(id, targetClientId, body.email.toLowerCase().trim(), pwHash, body.firstName.trim(), body.lastName.trim(), body.role, body.phone ?? null)
     .run();
 
-  return c.json({ id, email: body.email.toLowerCase().trim(), role: body.role }, 201);
+  return c.json({ id, email: body.email.toLowerCase().trim(), role: body.role, temporaryPassword }, 201);
 });
 
 // ---------------------------------------------------------------------------
