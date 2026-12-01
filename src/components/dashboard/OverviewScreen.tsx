@@ -6,8 +6,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@contexts/AuthContext';
 import { api } from '@lib/api-client';
 import { EditorialCard, ScreenContainer } from '@ui/Primitives';
+import { FadeInView } from '@ui/Motion';
 import { MetricGridSkeleton } from '@ui/Skeleton';
 import { MetricTile } from '@components/dashboard/MetricTile';
+import { BarChartCard } from '@components/analytics/BarChartCard';
 import { InstitutionDashboardSection } from '@components/analytics/InstitutionDashboardSection';
 import { UserMenuButton } from '@components/navigation/UserMenuButton';
 import { RADII, SPACING, useTheme } from '@theme/tokens';
@@ -112,29 +114,31 @@ export const OverviewScreen: React.FC = () => {
         <UserMenuButton />
       </View>
 
-      <Pressable
-        onPress={() => router.push(`${basePath}/courses` as never)}
-        style={({ pressed }) => [
-          styles.heroCard,
-          { backgroundColor: theme.mode === 'dark' ? '#1E2433' : '#0F172A' },
-          pressed && { opacity: 0.94, transform: [{ scale: 0.99 }] },
-        ]}
-      >
-        <View style={styles.heroTop}>
-          <View style={styles.heroPill}>
-            <Ionicons name="sparkles" size={12} color="#A5B4FC" />
-            <Text style={styles.heroPillText}>Academic Pulse</Text>
+      <FadeInView delay={40}>
+        <Pressable
+          onPress={() => router.push(`${basePath}/courses` as never)}
+          style={({ pressed }) => [
+            styles.heroCard,
+            { backgroundColor: theme.mode === 'dark' ? '#1E2433' : '#0F172A' },
+            pressed && { opacity: 0.94, transform: [{ scale: 0.99 }] },
+          ]}
+        >
+          <View style={styles.heroTop}>
+            <View style={styles.heroPill}>
+              <Ionicons name="sparkles" size={12} color="#A5B4FC" />
+              <Text style={styles.heroPillText}>Academic Pulse</Text>
+            </View>
+            <Ionicons name="arrow-forward-circle-outline" size={22} color="#CBD5E1" />
           </View>
-          <Ionicons name="arrow-forward-circle-outline" size={22} color="#CBD5E1" />
-        </View>
-        <Text style={styles.heroMetric}>{attendance}% Attendance</Text>
-        <Text style={styles.heroSub}>
-          {ov?.totalCourses ?? 0} active courses · {ov?.openIssues ?? 0} open questions
-        </Text>
-        <View style={styles.heroTrack}>
-          <View style={[styles.heroFill, { width: `${Math.min(100, attendance)}%` }]} />
-        </View>
-      </Pressable>
+          <Text style={styles.heroMetric}>{attendance}% Attendance</Text>
+          <Text style={styles.heroSub}>
+            {ov?.totalCourses ?? 0} active courses · {ov?.openIssues ?? 0} open questions
+          </Text>
+          <View style={styles.heroTrack}>
+            <View style={[styles.heroFill, { width: `${Math.min(100, attendance)}%` }]} />
+          </View>
+        </Pressable>
+      </FadeInView>
 
       {isLoading ? (
         <MetricGridSkeleton />
@@ -198,7 +202,43 @@ export const OverviewScreen: React.FC = () => {
         ))}
       </EditorialCard>
 
-      {isStaff ? <InstitutionDashboardSection /> : null}
+      {isStaff ? (
+        <FadeInView delay={120}>
+          <InstitutionDashboardSection />
+        </FadeInView>
+      ) : (
+        <FadeInView delay={120}>
+          <BarChartCard
+            title="Your Learning Progress"
+            subtitle="Tap any bar to inspect details"
+            data={[
+              {
+                label: 'Attendance Rate',
+                value: attendance,
+                maxValue: 100,
+                color: theme.sage,
+                suffix: '%',
+                detail: `${attendance}% attendance recorded across your classes`,
+              },
+              {
+                label: 'Quiz Average',
+                value: ov?.quizAveragePercentage ?? 0,
+                maxValue: 100,
+                color: theme.terracotta,
+                suffix: '%',
+                detail: `${ov?.quizAveragePercentage ?? 0}% average across completed quizzes`,
+              },
+              {
+                label: 'Active Courses',
+                value: ov?.totalCourses ?? 0,
+                maxValue: Math.max(5, ov?.totalCourses ?? 1),
+                color: theme.amber,
+                detail: `${ov?.totalCourses ?? 0} published courses available`,
+              },
+            ]}
+          />
+        </FadeInView>
+      )}
 
       {user?.role === 'parent' && (childrenQuery.data?.children || []).length > 0 ? (
         <>

@@ -1,4 +1,5 @@
 import React from 'react';
+import { Platform } from 'react-native';
 import { Stack } from 'expo-router';
 import { useAuth } from '@contexts/AuthContext';
 import { useTheme } from '@theme/tokens';
@@ -9,7 +10,14 @@ export default function ProtectedLayout() {
   const mustReset = Boolean(user?.mustResetPassword);
 
   return (
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.bg } }}>
+    <Stack
+      screenOptions={{
+        headerShown: false,
+        contentStyle: { backgroundColor: theme.bg },
+        animation: Platform.OS === 'ios' ? 'default' : 'fade_from_bottom',
+        animationDuration: 220,
+      }}
+    >
       <Stack.Protected guard={mustReset}>
         <Stack.Screen name="reset-password" />
       </Stack.Protected>

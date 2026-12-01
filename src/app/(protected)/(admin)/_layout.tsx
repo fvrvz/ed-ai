@@ -14,6 +14,7 @@ export default function AdminTabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
+        animation: 'shift',
         tabBarActiveTintColor: theme.sage,
         tabBarInactiveTintColor: theme.textSubtle,
         tabBarLabelStyle: {
