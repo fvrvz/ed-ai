@@ -1,215 +1,325 @@
-import KPICard from "@/components/KPICard";
-import Title from "@/components/Title";
-import { useAuth } from "@/hooks/useAuth";
-import { colors, globalStyles } from "@/styles/global";
-import { Client } from "@/types/client";
-import { getClients, getUsers } from "@/utils/db";
-import { Link, useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useMemo, useState } from "react";
-import {
-  FlatList,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import React, { useState } from 'react';
+import { Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Ionicons } from '@expo/vector-icons';
+import { useToast } from '@contexts/ToastContext';
+import { api } from '@lib/api-client';
+import { AppInput, EditorialCard, ScreenContainer, StatusBadge } from '@ui/Primitives';
+import { FadeInView, triggerLayoutTransition } from '@ui/Motion';
+import { NativeActionButton } from '@ui/NativeControls';
+import { ListSkeleton, MetricGridSkeleton } from '@ui/Skeleton';
+import { MetricTile } from '@components/dashboard/MetricTile';
+import { VerticalBarChartCard } from '@components/analytics/VerticalBarChartCard';
+import { LineAreaChartCard } from '@components/analytics/LineAreaChartCard';
+import { UserMenuButton } from '@components/navigation/UserMenuButton';
+import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@theme/tokens';
 
 export default function SuperAdminHomeScreen() {
-  const router = useRouter();
-  const { profile } = useAuth();
-  const [clients, setClients] = useState<Client[]>([]);
-  const [usersCount, setUsersCount] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const theme = useTheme();
+  const { showToast } = useToast();
+  const queryClient = useQueryClient();
 
-  async function loadDashboard() {
+  const [showCreate, setShowCreate] = useState(false);
+  const [name, setName] = useState('');
+  const [code, setCode] = useState('');
+  const [adminEmail, setAdminEmail] = useState('');
+  const [adminFirstName, setAdminFirstName] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [adminCreds, setAdminCreds] = useState<{ email: string; password: string } | null>(null);
+  const [updatingSubId, setUpdatingSubId] = useState<string | null>(null);
+
+  const handleToggleSubscription = async (
+    clientId: string,
+    action: 'activate_yearly' | 'disable',
+  ) => {
+    setUpdatingSubId(clientId);
     try {
-      const [clientData, usersData] = await Promise.all([
-        getClients({ sortBy: "created_at", sortOrder: "desc" }),
-        getUsers(),
-      ]);
-
-      setClients(clientData);
-      setUsersCount(usersData.length);
-    } catch (error) {
-      console.error("Error loading dashboard", error);
+      await api.updateClientSubscription(clientId, {
+        action,
+        plan: action === 'activate_yearly' ? 'campus_yearly' : undefined,
+      });
+      queryClient.invalidateQueries({ queryKey: ['clients'] });
+      showToast({
+        type: 'success',
+        title: action === 'activate_yearly' ? 'Yearly subscription activated' : 'Institution disabled',
+      });
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Update failed',
+        message: err instanceof Error ? err.message : 'Unable to update subscription',
+      });
     } finally {
-      setLoading(false);
+      setUpdatingSubId(null);
     }
-  }
+  };
 
-  useFocusEffect(
-    useCallback(() => {
-      loadDashboard();
-    }, []),
-  );
+  const clientsQuery = useQuery({
+    queryKey: ['clients'],
+    queryFn: () => api.listClients(),
+  });
 
-  const stats = useMemo(() => {
-    const activeClients = clients.filter((client) => client.is_active).length;
-    const inactiveClients = clients.length - activeClients;
+  const clients = clientsQuery.data?.clients || [];
+  const totalMembers = clients.reduce((sum, c) => sum + (c.user_count || 0), 0);
+  const totalCourses = clients.reduce((sum, c) => sum + (c.course_count || 0), 0);
+  const activeCount = clients.filter((c) => c.is_active).length;
 
-    return {
-      totalClients: clients.length,
-      activeClients,
-      inactiveClients,
-      usersCount,
-    };
-  }, [clients, usersCount]);
+  const handleCreateClient = async () => {
+    if (!name.trim() || !code.trim()) {
+      showToast({ type: 'error', title: 'Institution name and code are required' });
+      return;
+    }
+    setCreating(true);
+    try {
+      const res = await api.createClient({
+        name: name.trim(),
+        code: code.trim(),
+        adminEmail: adminEmail.trim() || undefined,
+        adminFirstName: adminFirstName.trim() || undefined,
+      });
+      if (res.adminTempPassword && adminEmail.trim()) {
+        setAdminCreds({ email: adminEmail.trim(), password: res.adminTempPassword });
+      }
+      setName('');
+      setCode('');
+      setAdminEmail('');
+      setAdminFirstName('');
+      setShowCreate(false);
+      queryClient.invalidateQueries({ queryKey: ['clients'] });
+      showToast({ type: 'success', title: 'Institution onboarded' });
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Onboarding failed',
+        message: err instanceof Error ? err.message : 'Failed to create institution',
+      });
+    } finally {
+      setCreating(false);
+    }
+  };
 
   return (
-    <ScrollView
-      style={globalStyles.container}
-      contentContainerStyle={{ paddingBottom: 32 }}
-    >
-      <Title>Welcome, {profile?.first_name}</Title>
-      <Text style={styles.subtitle}>
-        Monitor your tenants, usage, and client health from one place.
-      </Text>
-
-      <View style={styles.kpiGrid}>
-        <KPICard title="Clients" value={stats.totalClients} />
-        <KPICard title="Active" value={stats.activeClients} />
-        <KPICard title="Inactive" value={stats.inactiveClients} />
-        <KPICard title="Users" value={stats.usersCount} />
+    <ScreenContainer keyboardAware>
+      <View style={styles.headerRow}>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.eyebrow, { color: theme.textMuted }]}>Platform Control</Text>
+          <Text style={[styles.greeting, { color: theme.text }]}>Institutions</Text>
+        </View>
+        <View style={styles.headerActions}>
+          <View style={styles.newBtnWrap}>
+            <NativeActionButton
+              title={showCreate ? 'Close' : '+ New'}
+              variant="secondary"
+              onPress={() => {
+                triggerLayoutTransition();
+                setShowCreate((p) => !p);
+              }}
+            />
+          </View>
+          <UserMenuButton />
+        </View>
       </View>
 
-      <View style={styles.actionsRow}>
-        <Link
-          href="/(protected)/(super-admin)/clients"
-          style={styles.linkButton}
-        >
-          <Text style={styles.linkButtonText}>View all clients</Text>
-        </Link>
-        <Link
-          href="/(protected)/(super-admin)/clients/new"
-          style={styles.linkButton}
-        >
-          <Text style={styles.linkButtonText}>Create client</Text>
-        </Link>
-      </View>
+      <FadeInView delay={40}>
+        <View style={[styles.heroCard, { backgroundColor: theme.mode === 'dark' ? '#1E2433' : '#0F172A' }]}>
+          <View style={styles.heroPill}>
+            <Ionicons name="globe-outline" size={12} color="#A5B4FC" />
+            <Text style={styles.heroPillText}>Platform Overview</Text>
+          </View>
+          <Text style={styles.heroMetric}>{clients.length} Institutions</Text>
+          <Text style={styles.heroSub}>
+            {totalMembers} total members · {totalCourses} active courses
+          </Text>
+        </View>
+      </FadeInView>
 
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Recent clients</Text>
-        <Text style={styles.sectionDescription}>
-          Tap a client to manage users and tenant settings.
-        </Text>
-      </View>
-
-      {loading ? (
-        <Text style={styles.emptyState}>Loading clients...</Text>
-      ) : clients.length === 0 ? (
-        <Text style={styles.emptyState}>No clients found yet.</Text>
+      {clientsQuery.isLoading ? (
+        <MetricGridSkeleton />
       ) : (
-        <FlatList
-          data={clients.slice(0, 5)}
-          scrollEnabled={false}
-          keyExtractor={(item) => item.id}
-          renderItem={({ item }) => (
-            <Pressable
-              onPress={() =>
-                router.push({
-                  pathname: "/(protected)/(super-admin)/clients/[id]",
-                  params: { id: item.id },
-                })
-              }
-              style={styles.clientCard}
+        <FadeInView delay={80}>
+          <View style={styles.grid}>
+            <MetricTile label="Institutions" value={clients.length} icon="business-outline" tone="accent" />
+            <MetricTile label="Active" value={activeCount} icon="checkmark-circle-outline" tone="teal" />
+            <MetricTile label="Members" value={totalMembers} icon="people-outline" tone="amber" />
+            <MetricTile label="Courses" value={totalCourses} icon="book-outline" tone="accent" />
+          </View>
+        </FadeInView>
+      )}
+
+      {clients.length > 0 ? (
+        <FadeInView delay={120}>
+          <View style={{ gap: SPACING.md }}>
+            <VerticalBarChartCard
+              title="Members by Institution"
+              subtitle="Tap a column to inspect"
+              data={clients.slice(0, 5).map((c) => ({
+                label: c.code,
+                value: c.user_count,
+                color: theme.sage,
+              }))}
+            />
+            <LineAreaChartCard
+              title="Courses Across Institutions"
+              subtitle="Active course distribution"
+              color={theme.terracotta}
+              points={clients.slice(0, 6).map((c) => ({
+                label: c.code,
+                value: c.course_count,
+              }))}
+            />
+          </View>
+        </FadeInView>
+      ) : null}
+
+      {adminCreds ? (
+        <EditorialCard style={[styles.card, { borderColor: theme.sage, borderWidth: 1.5 }]}>
+          <View style={styles.rowBetween}>
+            <StatusBadge label="Admin Credentials" tone="sage" />
+            <Pressable onPress={() => setAdminCreds(null)} hitSlop={8}>
+              <Ionicons name="close" size={18} color={theme.textMuted} />
+            </Pressable>
+          </View>
+          <Text style={[styles.clientName, { color: theme.text }]}>{adminCreds.email}</Text>
+          <View style={[styles.pwBox, { backgroundColor: theme.bgElevated }]}>
+            <Text style={[styles.pwValue, { color: theme.text, fontFamily: TYPOGRAPHY.mono }]}>
+              {adminCreds.password}
+            </Text>
+          </View>
+          <NativeActionButton
+            title="Share Credentials"
+            onPress={() =>
+              Share.share({
+                message: `Your EdAI Institution Admin account is ready.\nEmail: ${adminCreds.email}\nTemporary Password: ${adminCreds.password}\nYou will be asked to set a new password on your first sign-in.`,
+              })
+            }
+          />
+        </EditorialCard>
+      ) : null}
+
+      {showCreate ? (
+        <EditorialCard style={styles.card}>
+          <View style={styles.titleRow}>
+            <Ionicons name="business-outline" size={18} color={theme.sage} />
+            <Text style={[styles.cardTitle, { color: theme.text }]}>Onboard Institution</Text>
+          </View>
+          <AppInput label="Institution Name" placeholder="Delhi Public School" value={name} onChangeText={setName} />
+          <AppInput
+            label="Institution Code"
+            placeholder="DPS2026"
+            autoCapitalize="characters"
+            value={code}
+            onChangeText={setCode}
+          />
+          <AppInput
+            label="Admin Name (Optional)"
+            placeholder="Principal / Admin Name"
+            value={adminFirstName}
+            onChangeText={setAdminFirstName}
+          />
+          <AppInput
+            label="Admin Email (Optional)"
+            placeholder="admin@school.edu"
+            autoCapitalize="none"
+            keyboardType="email-address"
+            value={adminEmail}
+            onChangeText={setAdminEmail}
+          />
+          <NativeActionButton
+            title={creating ? 'Creating…' : 'Create Institution'}
+            loading={creating}
+            onPress={handleCreateClient}
+          />
+        </EditorialCard>
+      ) : null}
+
+      <Text style={[styles.sectionLabel, { color: theme.textMuted }]}>Directory</Text>
+
+      {clientsQuery.isLoading ? (
+        <ListSkeleton rows={3} />
+      ) : (
+        <EditorialCard style={styles.listCard}>
+          {clients.map((c, idx) => (
+            <View
+              key={c.id}
+              style={[
+                styles.listRow,
+                idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border },
+              ]}
             >
-              <View>
-                <Text style={styles.clientName}>{item.name}</Text>
-                <Text style={styles.clientCode}>Code: {item.code}</Text>
-                <Text style={styles.clientCode}>
-                  Created on {new Date(item.created_at).toLocaleDateString()}
+              <View style={[styles.instIcon, { backgroundColor: theme.sageSoft }]}>
+                <Text style={[styles.instInitial, { color: theme.sage }]}>
+                  {(c.name?.[0] || 'I').toUpperCase()}
                 </Text>
               </View>
-              <Text
-                style={[
-                  styles.statusTag,
-                  item.is_active ? styles.statusActive : styles.statusInactive,
-                ]}
-              >
-                {item.is_active ? "Active" : "Inactive"}
-              </Text>
-            </Pressable>
-          )}
-        />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.clientName, { color: theme.text }]}>{c.name}</Text>
+                <Text style={[styles.clientMeta, { color: theme.textMuted, fontFamily: TYPOGRAPHY.mono }]}>
+                  {c.code} · {c.user_count} members · {c.course_count} courses
+                </Text>
+                <Text style={[styles.clientMeta, { color: theme.textMuted }]}>
+                  Plan: {c.subscription_status === 'active' ? 'Yearly Active' : c.subscription_status === 'trial' ? '14-Day Trial' : 'Expired / Disabled'}
+                </Text>
+              </View>
+              <View style={{ alignItems: 'flex-end', gap: 6 }}>
+                <StatusBadge
+                  label={c.is_active ? (c.subscription_status === 'trial' ? 'Trial' : 'Active') : 'Disabled'}
+                  tone={c.is_active ? 'sage' : 'terracotta'}
+                />
+                <Pressable
+                  disabled={updatingSubId === c.id}
+                  onPress={() => handleToggleSubscription(c.id, c.is_active ? 'disable' : 'activate_yearly')}
+                  hitSlop={6}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: c.is_active ? theme.terracotta : theme.sage }}>
+                    {updatingSubId === c.id ? 'Updating…' : c.is_active ? 'Disable' : 'Activate Yearly'}
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          ))}
+        </EditorialCard>
       )}
-    </ScrollView>
+    </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  subtitle: {
-    color: colors.textSecondary,
-    marginBottom: 16,
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
   },
-  kpiGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "space-between",
-    gap: 8,
-    marginBottom: 10,
-  },
-  actionsRow: {
-    flexDirection: "row",
-    gap: 8,
-    marginBottom: 24,
-  },
-  linkButton: {
-    flex: 1,
-    backgroundColor: colors.primary,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 8,
-    alignItems: "center",
-  },
-  linkButtonText: {
-    color: "#fff",
-    fontWeight: "600",
-  },
-  sectionHeader: {
-    marginBottom: 12,
-  },
-  sectionTitle: {
-    fontSize: 18,
-    fontWeight: "700",
-  },
-  sectionDescription: {
-    color: colors.textSecondary,
-    marginTop: 4,
-  },
-  emptyState: {
-    color: colors.textSecondary,
-    marginTop: 8,
-  },
-  clientCard: {
-    backgroundColor: "#fff",
-    padding: 16,
-    borderRadius: 8,
-    marginBottom: 12,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  clientName: {
-    fontWeight: "700",
-    fontSize: 16,
-  },
-  clientCode: {
-    color: colors.textSecondary,
-    marginTop: 4,
-  },
-  statusTag: {
+  eyebrow: { fontSize: 12, fontWeight: '600' },
+  greeting: { fontSize: 28, fontWeight: '700', letterSpacing: -0.6, marginTop: 2 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
+  newBtnWrap: { width: 84 },
+  heroCard: { borderRadius: RADII.xl, padding: SPACING.xl, gap: SPACING.xs },
+  heroPill: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(255,255,255,0.1)',
     paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
-    fontWeight: "700",
+    paddingVertical: 4,
+    borderRadius: RADII.pill,
   },
-  statusActive: {
-    backgroundColor: "#DCFCE7",
-    color: "#166534",
-  },
-  statusInactive: {
-    backgroundColor: "#FEE2E2",
-    color: "#991B1B",
-  },
+  heroPillText: { color: '#E0E7FF', fontSize: 11, fontWeight: '600' },
+  heroMetric: { color: '#FFFFFF', fontSize: 26, fontWeight: '700', letterSpacing: -0.5, marginTop: 4 },
+  heroSub: { color: '#94A3B8', fontSize: 13 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.md },
+  card: { gap: SPACING.sm },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.xs },
+  cardTitle: { fontSize: 15, fontWeight: '700' },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.sm },
+  sectionLabel: { fontSize: 12, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.7 },
+  listCard: { padding: 0, overflow: 'hidden' },
+  listRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md, paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md },
+  instIcon: { width: 38, height: 38, borderRadius: RADII.sm, alignItems: 'center', justifyContent: 'center' },
+  instInitial: { fontSize: 15, fontWeight: '700' },
+  clientName: { fontSize: 15, fontWeight: '600' },
+  clientMeta: { fontSize: 11, marginTop: 2 },
+  pwBox: { borderRadius: RADII.md, padding: SPACING.md },
+  pwValue: { fontSize: 15, fontWeight: '700' },
 });

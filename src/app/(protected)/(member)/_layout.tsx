@@ -1,37 +1,55 @@
-import Header from "@/components/Header";
-import { colors } from "@/styles/global";
-import { Ionicons } from "@expo/vector-icons";
-import { Tabs } from "expo-router";
+import React from 'react';
+import { Platform } from 'react-native';
+import { Tabs } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTheme } from '@theme/tokens';
 
-export default function RootLayout() {
+export default function MemberTabsLayout() {
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  const bottomPad = Platform.OS === 'ios' ? Math.max(insets.bottom - 2, 10) : 10;
+
   return (
     <Tabs
       screenOptions={{
-        header: () => <Header />,
-        tabBarStyle: {
-          backgroundColor: colors.background,
-          borderTopColor: colors.primary,
+        headerShown: false,
+        animation: 'shift',
+        tabBarActiveTintColor: theme.sage,
+        tabBarInactiveTintColor: theme.textSubtle,
+        tabBarLabelStyle: {
+          fontSize: 11,
+          fontWeight: '600',
         },
-        tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.textSecondary,
+        tabBarStyle: {
+          backgroundColor: theme.tabBar,
+          borderTopColor: theme.border,
+          borderTopWidth: 1,
+          height: 56 + bottomPad,
+          paddingTop: 6,
+          paddingBottom: bottomPad,
+        },
       }}
     >
       <Tabs.Screen
         name="index"
         options={{
-          title: "Home",
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="home" size={size} color={color} />
-          ),
+          title: 'Overview',
+          tabBarIcon: ({ color, size }) => <Ionicons name="grid-outline" size={size} color={String(color)} />,
         }}
       />
       <Tabs.Screen
         name="courses"
         options={{
-          title: "Courses",
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="book" size={size} color={color} />
-          ),
+          title: 'Courses',
+          tabBarIcon: ({ color, size }) => <Ionicons name="book-outline" size={size} color={String(color)} />,
+        }}
+      />
+      <Tabs.Screen
+        name="campus"
+        options={{
+          title: 'Campus',
+          tabBarIcon: ({ color, size }) => <Ionicons name="calendar-outline" size={size} color={String(color)} />,
         }}
       />
     </Tabs>

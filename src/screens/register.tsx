@@ -1,197 +1,141 @@
-import AuthButton from "@/components/AuthButton";
-import AuthInput from "@/components/AuthInput";
-import { useAuth } from "@/hooks/useAuth";
-import { Image } from "expo-image";
-import { Link } from "expo-router";
-import { useState } from "react";
-import {
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import React, { useState } from 'react';
+import { Image, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { useAuth } from '@contexts/AuthContext';
+import { AppButton, AppInput, EditorialCard, ScreenContainer, StatusBadge } from '@ui/Primitives';
+import { ScreenHeader } from '@ui/ScreenHeader';
+import { RADII, SPACING, useTheme } from '@theme/tokens';
 
 export default function RegisterScreen() {
-  const { signUpWithEmail } = useAuth();
-
-  const [firstName, setFirstName] = useState("");
-  const [lastName, setLastName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const { register } = useAuth();
+  const router = useRouter();
+  const theme = useTheme();
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [institutionCode, setInstitutionCode] = useState('');
+  const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const validatePhone = (value: string) => {
-    return /^\+[1-9]\d{7,14}$/.test(value);
-  };
-
   const handleRegister = async () => {
-    if (!firstName || !lastName || !email || !password) {
-      Alert.alert("Missing fields", "Please fill all required fields");
-
+    setError(null);
+    if (!firstName.trim() || !email.trim() || password.length < 8) {
+      setError('First name, valid email, and password (min 8 chars) are required.');
       return;
     }
-
-    if (phone && !validatePhone(phone)) {
-      Alert.alert(
-        "Invalid phone",
-        "Use international format like +919876543210",
-      );
-
+    if (!institutionCode.trim()) {
+      setError('Institution code is required for faculty onboarding.');
       return;
     }
-
+    setLoading(true);
     try {
-      setLoading(true);
-
-      await signUpWithEmail({
-        email: email.trim(),
-        password,
+      await register({
         firstName: firstName.trim(),
         lastName: lastName.trim(),
-        phone: phone.trim(),
+        email: email.trim(),
+        password,
+        institutionCode: institutionCode.trim(),
+        role: 'teacher',
       });
-
-      Alert.alert("Success", "Please check your email to verify your account.");
-    } catch (error: any) {
-      Alert.alert("Registration failed", error.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Onboarding failed');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
-      <ScrollView
-        contentContainerStyle={styles.scroll}
-        keyboardShouldPersistTaps="handled"
-      >
-        <View style={styles.container}>
-          <Image
-            source={require("@/assets/expo.icon/Assets/vector/default-monochrome.svg")}
-            style={{
-              width: 100,
-              height: 100,
-              alignSelf: "center",
-              marginBottom: 24,
-            }}
-          />
-          <View style={styles.header}>
-            <Text style={styles.title}>Create account</Text>
+    <ScreenContainer keyboardAware>
+      <ScreenHeader title="Faculty Onboarding" subtitle="Join with your institution code" />
+      <View style={styles.header}>
+        <Image
+          source={require('../../assets/expo.icon/Assets/default.png')}
+          style={styles.logo}
+          resizeMode="contain"
+        />
+        <StatusBadge label="Faculty Onboarding" tone="sage" />
+        <Text style={[styles.title, { color: theme.text }]}>Join your institution</Text>
+        <Text style={[styles.subtitle, { color: theme.textMuted }]}>
+          Students receive login credentials directly from their teacher or institution.
+        </Text>
+      </View>
 
-            <Text style={styles.subtitle}>Register to continue</Text>
+      <EditorialCard style={styles.card}>
+        <View style={styles.row}>
+          <View style={styles.half}>
+            <AppInput label="First Name" placeholder="Aarav" value={firstName} onChangeText={setFirstName} />
           </View>
-
-          <View style={styles.form}>
-            <AuthInput
-              label="First Name"
-              value={firstName}
-              onChangeText={setFirstName}
-              placeholder="John"
-            />
-
-            <AuthInput
-              label="Last Name"
-              value={lastName}
-              onChangeText={setLastName}
-              placeholder="Doe"
-            />
-
-            <AuthInput
-              label="Phone"
-              value={phone}
-              onChangeText={setPhone}
-              keyboardType="phone-pad"
-              placeholder="+919876543210"
-            />
-
-            <AuthInput
-              label="Email"
-              value={email}
-              onChangeText={setEmail}
-              autoCapitalize="none"
-              keyboardType="email-address"
-              autoComplete="email"
-              placeholder="john@example.com"
-            />
-
-            <AuthInput
-              label="Password"
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry
-              autoCapitalize="none"
-              autoComplete="password-new"
-              placeholder="••••••••"
-            />
-
-            <AuthButton
-              title="Create Account"
-              loading={loading}
-              onPress={handleRegister}
-            />
-            <Link href="/" style={styles.link}>
-              Already have an account? Sign in
-            </Link>
+          <View style={styles.half}>
+            <AppInput label="Last Name" placeholder="Sharma" value={lastName} onChangeText={setLastName} />
           </View>
         </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+
+        <AppInput
+          label="Work Email"
+          placeholder="faculty@institution.edu"
+          autoCapitalize="none"
+          keyboardType="email-address"
+          value={email}
+          onChangeText={setEmail}
+        />
+
+        <AppInput
+          label="Institution Code"
+          placeholder="e.g. DPS2026"
+          autoCapitalize="characters"
+          value={institutionCode}
+          onChangeText={setInstitutionCode}
+        />
+
+        <AppInput
+          label="Password"
+          placeholder="Minimum 8 characters"
+          secureTextEntry
+          value={password}
+          onChangeText={setPassword}
+          error={error}
+        />
+
+        <AppButton label="Create Teacher Account" onPress={handleRegister} loading={loading} />
+        <AppButton label="Back to Sign In" variant="ghost" onPress={() => router.back()} />
+      </EditorialCard>
+    </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: {
-    flex: 1,
-  },
-
-  scroll: {
-    flexGrow: 1,
-  },
-
-  container: {
-    flex: 1,
-    marginTop: 80,
-    paddingHorizontal: 24,
-    paddingVertical: 48,
-
-    justifyContent: "center",
-
-    backgroundColor: "#f8f8f8",
-  },
-
   header: {
-    marginBottom: 40,
+    alignItems: 'center',
+    gap: SPACING.xs,
+    marginTop: SPACING.md,
+    marginBottom: SPACING.md,
   },
-
+  logo: {
+    width: 60,
+    height: 60,
+    borderRadius: RADII.lg,
+    marginBottom: 4,
+  },
   title: {
-    fontSize: 32,
-    fontWeight: "700",
-
-    color: "#111",
+    fontSize: 24,
+    fontWeight: '700',
+    letterSpacing: -0.4,
   },
-
   subtitle: {
-    marginTop: 8,
-
-    fontSize: 16,
-
-    color: "#666",
+    fontSize: 13,
+    textAlign: 'center',
+    lineHeight: 19,
+    paddingHorizontal: SPACING.md,
   },
-
-  form: {
-    gap: 18,
+  card: {
+    gap: SPACING.sm,
   },
-  link: {
-    marginTop: 12,
-    color: "#007AFF",
-    fontSize: 16,
-    fontWeight: "500",
+  row: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+  },
+  half: {
+    flex: 1,
   },
 });

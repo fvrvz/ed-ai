@@ -1,225 +1,139 @@
-import { AuthContextValue, Profile } from "@/types/auth";
-import { supabase } from "@/utils/supabase";
-import { AuthChangeEvent, Session, User } from "@supabase/supabase-js";
-import {
-  createContext,
-  PropsWithChildren,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
+import React, { createContext, useContext, useEffect, useState } from 'react';
+import { api, AuthUser, getStoredToken, InstitutionSubscription, setStoredToken, UserRole } from '@lib/api-client';
+import { registerForPushNotificationsAsync } from '@lib/push-notifications';
 
-export const AuthContext = createContext<AuthContextValue | undefined>(
-  undefined,
-);
+interface AuthContextValue {
+  user: AuthUser | null;
+  institutionSubscription: InstitutionSubscription | null;
+  isSubscriptionLocked: boolean;
+  isLoading: boolean;
+  isLoggedIn: boolean;
+  isSuperAdmin: boolean;
+  isAdmin: boolean;
+  isTeacher: boolean;
+  isStudent: boolean;
+  login: (email: string, password: string) => Promise<void>;
+  register: (payload: {
+    email: string;
+    password: string;
+    firstName: string;
+    lastName: string;
+    institutionCode?: string;
+    role?: UserRole;
+  }) => Promise<void>;
+  changePassword: (payload: { currentPassword?: string; newPassword: string }) => Promise<void>;
+  refreshUser: () => Promise<void>;
+  hasPermission: (perm: string) => boolean;
+  logout: () => Promise<void>;
+}
 
-export function AuthProvider({ children }: PropsWithChildren) {
-  const [session, setSession] = useState<Session | null>(null);
-  const [user, setUser] = useState<User | null>(null);
-  const [profile, setProfile] = useState<Profile | null>(null);
-  const [profileLoading, setProfileLoading] = useState(false);
-  const [profileError, setProfileError] = useState<string | null>(null);
-  const [authResolved, setAuthResolved] = useState(false);
+const AuthContext = createContext<AuthContextValue | null>(null);
 
-  const fetchProfile = useCallback(async (userId: string) => {
-    setProfileLoading(true);
-    setProfileError(null);
+export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [institutionSubscription, setInstitutionSubscription] = useState<InstitutionSubscription | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
 
-    let lastError: unknown;
-
-    try {
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const { data, error } = await supabase
-          .from("profiles")
-          .select("*")
-          .eq("id", userId)
-          .single();
-
-        if (!error) {
-          setProfile(data);
-          return;
+  useEffect(() => {
+    (async () => {
+      try {
+        const token = await getStoredToken();
+        if (token) {
+          const { user: me, institutionSubscription: sub } = await api.me();
+          setUser(me);
+          setInstitutionSubscription(sub ?? null);
         }
-
-        lastError = error;
-
-        if (attempt === 0) {
-          await new Promise((resolve) => setTimeout(resolve, 250));
-        }
+      } catch {
+        await setStoredToken(null);
+        setUser(null);
+        setInstitutionSubscription(null);
+      } finally {
+        setIsLoading(false);
       }
-
-      console.error("Error fetching profile:", lastError);
-      setProfile(null);
-      setProfileError(
-        lastError instanceof Error
-          ? lastError.message
-          : "Unable to load your profile. Please sign out and sign back in.",
-      );
-    } catch (error) {
-      console.error("Error fetching profile:", error);
-      setProfile(null);
-      setProfileError(
-        error instanceof Error
-          ? error.message
-          : "Unable to load your profile. Please sign out and sign back in.",
-      );
-    } finally {
-      setProfileLoading(false);
-    }
-  }, []);
-
-  const refreshProfile = useCallback(async () => {
-    if (!user?.id) return;
-    await fetchProfile(user.id);
-  }, [fetchProfile, user?.id]);
-
-  const loadAuth = useCallback(async () => {
-    try {
-      const {
-        data: { session: currentSession },
-      } = await supabase.auth.getSession();
-
-      setSession(currentSession);
-      setUser(currentSession?.user ?? null);
-    } catch (error) {
-      console.error("Error loading initial auth:", error);
-    } finally {
-      setAuthResolved(true);
-    }
+    })();
   }, []);
 
   useEffect(() => {
-    loadAuth();
-  }, [loadAuth]);
-
-  useEffect(() => {
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange(
-      (event: AuthChangeEvent, currentSession) => {
-        console.log(`Auth Event: ${event}`);
-
-        setSession(currentSession);
-        setUser(currentSession?.user ?? null);
-
-        if (!currentSession?.user) {
-          setProfile(null);
-          setProfileLoading(false);
-          setProfileError(null);
-          return;
-        }
-
-        setProfileLoading(true);
-        setProfileError(null);
-      },
-    );
-
-    return () => {
-      subscription.unsubscribe();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!authResolved) {
-      return;
+    if (user?.id) {
+      registerForPushNotificationsAsync().catch(() => {});
     }
+  }, [user?.id]);
 
-    if (!user?.id) {
-      setProfile(null);
-      setProfileLoading(false);
-      setProfileError(null);
-      return;
-    }
+  const login = async (email: string, password: string) => {
+    const res = await api.login(email, password);
+    await setStoredToken(res.token);
+    setUser(res.user);
+    setInstitutionSubscription(res.institutionSubscription ?? null);
+  };
 
-    if (profile?.id === user.id) {
-      setProfileLoading(false);
-      return;
-    }
+  const register = async (payload: {
+    email: string;
+    password: string;
+    firstName: string;
+    lastName: string;
+    institutionCode?: string;
+    role?: UserRole;
+  }) => {
+    const res = await api.register(payload);
+    await setStoredToken(res.token);
+    setUser(res.user);
+    setInstitutionSubscription(res.institutionSubscription ?? null);
+  };
 
-    void fetchProfile(user.id);
-  }, [authResolved, fetchProfile, profile, user?.id]);
+  const changePassword = async (payload: { currentPassword?: string; newPassword: string }) => {
+    const res = await api.changePassword(payload);
+    await setStoredToken(res.token);
+    setUser(res.user);
+  };
 
-  const signInWithEmail = useCallback(
-    async (email: string, password: string) => {
-      const { error } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-      });
-      if (error) throw error;
-    },
-    [],
-  );
+  const refreshUser = async () => {
+    const { user: me, institutionSubscription: sub } = await api.me();
+    setUser(me);
+    setInstitutionSubscription(sub ?? null);
+  };
 
-  const signUpWithEmail = useCallback(
-    async ({
-      email,
-      password,
-      firstName,
-      lastName,
-      phone,
-    }: {
-      email: string;
-      password: string;
-      firstName: string;
-      lastName: string;
-      phone?: string;
-    }) => {
-      const { error } = await supabase.auth.signUp({
-        email,
-        password,
-        options: {
-          data: {
-            first_name: firstName,
-            last_name: lastName,
-            phone,
-          },
-        },
-      });
-      if (error) throw error;
-    },
-    [],
-  );
+  const hasPermission = (perm: string) => {
+    if (user?.role === 'admin' || user?.role === 'super_admin') return true;
+    return Boolean(user?.delegatedPermissions?.includes(perm));
+  };
 
-  const signOut = useCallback(async () => {
-    const { error } = await supabase.auth.signOut();
-    if (error) throw error;
-
-    setSession(null);
+  const logout = async () => {
+    await setStoredToken(null);
     setUser(null);
-    setProfile(null);
-    setProfileLoading(false);
-    setProfileError(null);
-  }, []);
+    setInstitutionSubscription(null);
+  };
 
-  const value = useMemo(
-    (): AuthContextValue => ({
-      session,
-      user,
-      profile,
-      profileLoading,
-      profileError,
-      authResolved,
-      isLoggedIn: !!session,
-      signInWithEmail,
-      signUpWithEmail,
-      signOut,
-      refreshProfile,
-      isAdmin: profile?.role === "admin",
-      isSuperAdmin: profile?.role === "super_admin",
-    }),
-    [
-      session,
-      user,
-      profile,
-      profileLoading,
-      profileError,
-      authResolved,
-      signInWithEmail,
-      signUpWithEmail,
-      signOut,
-      refreshProfile,
-    ],
+  const role = user?.role;
+  const isSubscriptionLocked = Boolean(
+    user && user.role !== 'super_admin' && institutionSubscription && !institutionSubscription.isActive,
   );
+  return (
+    <AuthContext.Provider
+      value={{
+        user,
+        institutionSubscription,
+        isSubscriptionLocked,
+        isLoading,
+        isLoggedIn: Boolean(user),
+        isSuperAdmin: role === 'super_admin',
+        isAdmin: role === 'admin',
+        isTeacher: role === 'teacher',
+        isStudent: role === 'student' || role === 'parent',
+        login,
+        register,
+        changePassword,
+        refreshUser,
+        hasPermission,
+        logout,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+};
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
+  return ctx;
 }

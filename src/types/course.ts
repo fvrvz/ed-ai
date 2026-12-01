@@ -1,4 +1,4 @@
-import { Base } from "./base";
+import { Base } from "@app-types/base";
 
 export interface Course extends Base {
     client_id: string;

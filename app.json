@@ -21,10 +21,6 @@
       "predictiveBackGestureEnabled": false,
       "package": "com.fvrvz.edai"
     },
-    "web": {
-      "output": "static",
-      "favicon": "./assets/expo.icon/Assets/vector/default.svg"
-    },
     "plugins": [
       "expo-router",
       [

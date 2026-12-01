@@ -1,0 +1,36 @@
+name = "edai-api"
+main = "src/index.ts"
+compatibility_date = "2026-05-01"
+
+[vars]
+STORAGE_PROVIDER = "tigris" # "tigris" | "r2"
+TIGRIS_ENDPOINT = "https://t3.storage.dev"
+TIGRIS_BUCKET = "edai"
+TIGRIS_REGION = "auto"
+DEFAULT_LLM_MODEL = "llama-3.3-70b-versatile"
+RAG_CONFIDENCE_THRESHOLD = "0.62"
+EMAIL_FROM = "noreply@edai.byfaraaz.com"
+
+[[send_email]]
+name = "EMAIL"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "edai-db"
+database_id = "267240bd-6587-42c6-abda-00ead10d7e89"
+migrations_dir = "migrations"
+
+[[vectorize]]
+binding = "VECTORIZE"
+index_name = "edai-course-chunks"
+
+[ai]
+binding = "AI"
+
+# Optional R2 binding (used when STORAGE_PROVIDER = "r2")
+# [[r2_buckets]]
+# binding = "DOCS_BUCKET"
+# bucket_name = "edai-documents"
+
+[triggers]
+crons = ["0 2 * * *"]

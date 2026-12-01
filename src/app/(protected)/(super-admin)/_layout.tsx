@@ -1,46 +1,27 @@
-import Header from "@/components/Header";
-import { colors } from "@/styles/global";
-import { Ionicons } from "@expo/vector-icons";
-import { Tabs } from "expo-router";
+import React from 'react';
+import { Tabs } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { useTheme } from '@theme/tokens';
 
-export default function SuperAdminLayout() {
+export default function SuperAdminTabsLayout() {
+  const theme = useTheme();
   return (
     <Tabs
       screenOptions={{
-        header: () => <Header />,
+        headerShown: false,
+        tabBarActiveTintColor: theme.sage,
+        tabBarInactiveTintColor: theme.textSubtle,
         tabBarStyle: {
-          backgroundColor: colors.background,
-          borderTopColor: colors.primary,
+          backgroundColor: theme.tabBar,
+          borderTopColor: theme.border,
         },
-        tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.textSecondary,
       }}
     >
       <Tabs.Screen
         name="index"
         options={{
-          title: "Home",
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="home" size={size} color={color} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="clients"
-        options={{
-          title: "Clients",
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="people" size={size} color={color} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="analytics"
-        options={{
-          title: "Analytics",
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="bar-chart" size={size} color={color} />
-          ),
+          title: 'Institutions',
+          tabBarIcon: ({ color, size }) => <Ionicons name="business-outline" size={size} color={String(color)} />,
         }}
       />
     </Tabs>
