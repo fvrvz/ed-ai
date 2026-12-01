@@ -37,6 +37,8 @@ jobs:
   build-app-packages:
     needs: deploy-worker
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -53,5 +55,27 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Trigger EAS Production Build (Android AAB)
-        run: eas build --platform ${{ github.event.inputs.platform || 'android' }} --profile production --non-interactive --no-wait
+      - name: Build Android AAB via EAS & Upload to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          PLATFORM="${{ github.event.inputs.platform || 'android' }}"
+          eas build --platform "$PLATFORM" --profile production --non-interactive --json > eas-build.json
+          cat eas-build.json
+          if [ -n "$RELEASE_TAG" ]; then
+            BUILD_URL=$(node -e "
+              const data = JSON.parse(require('fs').readFileSync('eas-build.json', 'utf8'));
+              const list = Array.isArray(data) ? data : [data];
+              const item = list.find(x => x && x.artifacts && x.artifacts.buildUrl) || list[0];
+              console.log(item?.artifacts?.buildUrl || '');
+            ")
+            if [ -n "$BUILD_URL" ]; then
+              EXT="${BUILD_URL##*.}"
+              EXT="${EXT%%\?*}"
+              [ -z "$EXT" ] && EXT="aab"
+              ASSET_NAME="edai-android-${RELEASE_TAG}.${EXT}"
+              curl -fSL "$BUILD_URL" -o "$ASSET_NAME"
+              gh release upload "$RELEASE_TAG" "$ASSET_NAME" --clobber
+            fi
+          fi

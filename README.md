@@ -1,186 +1,106 @@
 # EdAI
 
-EdAI is an AI-powered, RAG-driven multi-tenant learning management platform. It allows administrators to isolate corporate clients, structure courses/projects, manage granular document knowledge bases, and use AI to fill knowledge gaps. Members receive contextual AI chat assistance grounded directly in the documents assigned to their specific active course.
+EdAI is a multi-tenant, course-grounded AI learning and campus management platform built for schools, colleges, and training institutions. Institutions get isolated workspaces with role-based dashboards (Super Admin, Institution Admin, Teacher / Class Head, Student, Parent), course-locked AI tutoring, 1-tap QR attendance, offline study notes and flashcards, and automated subscription & data retention controls.
 
-## 🚀 Tech Stack & Prerequisites
+- **Landing Page:** [edai.byfaraaz.com](https://edai.byfaraaz.com)
+- **API Worker:** `https://edai-api.codefaraaz.workers.dev`
 
-- **Frontend Framework:** Expo 56 (React Native)
-- **Database & Core Workspace Backend:** Supabase (PostgreSQL with `pgvector`)
-- **Storage Framework:** Supabase Storage & Local Device Cache
-- **LLM Provider:** Grok AI (xAI API Free-Tier Models)
-- **Runtime Environment:** Node.js v24.15.0
-- **Package Manager:** npm v11.12.1
+---
 
-## 🏗️ System Architecture
+## Tech Stack
 
-| Component               | Technology              | Primary Responsibility / Action                                                               |
-| :---------------------- | :---------------------- | :-------------------------------------------------------------------------------------------- |
-| **Frontend Client**     | Expo 56 (React Native)  | UI presentation, file uploading pipelines, message history tracking, local keyless requests.  |
-| **Object Storage**      | Supabase Storage        | Hosts raw learning items (PDFs, text files) grouped inside client namespaces securely.        |
-| **Vector Engine**       | Supabase (`pgvector`)   | Stores chunk strings and coordinates; runs relational index filtered RPC similarity matching. |
-| **LLM Inference Proxy** | Supabase Edge Functions | Vault isolation proxy executing serverless routines to mask client master credentials.        |
-| **LLM Inference**       | Grok AI (xAI API)       | Receives context-rich prompts bound by course documentation constraints to generate replies.  |
+| Layer | Technology | Purpose |
+| :--- | :--- | :--- |
+| **Mobile App** | Expo 58 / React Native 0.88 (Expo Router) | iOS & Android client with Bento SaaS UI, SVG charts, offline cache, and push notifications |
+| **API Runtime** | Cloudflare Workers (Hono) | Multi-tenant REST API, JWT auth, RBAC, and daily retention cron (`0 2 * * *`) |
+| **Database** | Cloudflare D1 (SQLite) | Institutions, users, courses, quizzes, attendance, leaves, issues, audit logs |
+| **Vector Search** | Cloudflare Vectorize + Workers AI | Course-isolated embeddings (`@cf/baai/bge-base-en-v1.5`) and retrieval |
+| **LLM Inference** | Groq (`llama-3.3-70b-versatile`) | Grounded AI tutor & quiz generator anchored strictly to course materials |
+| **Object Storage** | Tigris (`t3.storage.dev`, S3-compatible) | Compressed user avatars and uploaded course documents |
+| **Email & Push** | Cloudflare Email Sending + Expo Push | Password reset codes, onboarding, retention alerts, and instant push notifications |
 
-### Multi-Tenant RAG Operations Pipeline
+---
 
-1. **Document Storage:** Admins link documentation items to an explicit course. The binary payload uploads directly to **Supabase Storage** and the resulting public URL is recorded in Supabase.
-2. **Offline Memory Mirroring:** Core course metadata grids and thread schemas cache directly onto local storage arrays for near-instant client-side loading configurations.
-3. **Isolated Vectorization:** Documents are divided into granular text pieces. The `generate-embeddings` edge worker utilizes the client's scoped service master key to bypass RLS barriers and write the rows.
-4. **Targeted Context Retrieval:** When a student posts a question within a course view, the message history and active `course_id` pass to the `grok-chat` edge function. An optimized Database Remote Procedure Call (`match_course_chunks`) runs an HNSW-indexed cosine similarity scan isolated **strictly** to that specific course.
-5. **Grok Grounded Generation:** Matched context strings merge into a strict system prompt instruction block sent to **Grok AI**, forcing the inference model to formulate answers anchored solely to the corporate course documentation.
+## Core Features
 
-## 🌟 Core Features
+### Platform & Institution Administration
+- **Multi-Tenant Institutions:** Super Admin onboarding with 14-day free trials, yearly subscription management, and platform-wide Bento analytics.
+- **Organization Hierarchy & Delegated Heads:** Structure departments/classes/sections, assign Class Heads, and delegate granular permissions (`onboard_edit_students`, `manage_student_status`, `view_audit_logs`, `manage_leaves`, `manage_courses`).
+- **Bulk CSV Onboarding & Credentials:** Upload student/staff CSV rosters with auto-generated unique temporary passwords (forced reset on first login) and shareable credential sheets.
+- **Subscription & 60-Day Retention Lifecycle:** Automatically disables institutions without an active trial or yearly subscription, allows full JSON data export during the 2-month inactivity window, emails a final backup in the last 3 days, and permanently purges inactive accounts after 60 days.
+- **Audit Logging:** Tracks critical actions across people, organization units, and courses.
 
-### 👑 Admin Capabilities
+### Teaching, Learning & Campus Operations
+- **Course-Grounded AI Tutor (with Socratic Mode):** Answers student questions strictly from uploaded course materials (PDF/DOCX/notes) with citations and automatic knowledge-gap flagging.
+- **AI & Manual Quizzes:** Generate or create assessments with instant scoring and analytics.
+- **1-Tap QR Attendance:** Teachers generate time-boxed session QR codes; students scan in-app to mark attendance.
+- **Offline Notes & Spaced-Repetition Flashcards:** Local `AsyncStorage` caching for offline studying.
+- **Parent Portal:** Link guardian accounts to students for attendance, quiz progress, and leave visibility.
 
-- **Multi-Tenant Client Provisioning:** Maintain independent client profiles and fully isolated encryption setting matrices.
-- **Course & Project Management:** Create, structure, and assign custom training courses.
-- **Targeted Knowledge Base Building:** Upload files straight to Supabase Storage mapped explicitly down to individual course modules.
-- **AI & Manual Quiz Generation:** Build assessments manually or prompt Grok models to output custom validation questions.
-- **Analytics Dashboard:** Track platform engagement, progress loops, and failure percentages.
-- **Knowledge Gap Resolution:** Address unresolved support threads and failed AI query logs by expanding course documentation blocks.
+---
 
-### 👥 Member Capabilities
+## Repository Structure
 
-- **Assigned Course Portal:** Access modules, view completion paths, and complete active training programs.
-- **Course-Locked AI Chat:** Query a personal learning assistant whose knowledge pool is locked into that active course.
-- **Attempt Quizzes:** Complete structured assessments to log completion credentials.
-- **Thread Creation:** Open support tickets manually or flag low-confidence AI replies when crucial training data is missing.
-
-## 🛠️ Supabase Workspace & Database Migrations
-
-We use the Supabase CLI to manage structural databases, configuration indexes, serverless functions, and Row-Level Security (RLS) policies locally to ensure version-controlled reproducibility.
-
-### 1. Initial Setup
-
-Install dependencies and initialize the workspace configuration folders:
-
-```bash
-# Install Supabase CLI as a dev dependency
-npm install supabase --save-dev
-
-# Initialize the local supabase environment folder
-npx supabase init
+```text
+.
+├── src/                    # Expo Router mobile app (iOS & Android)
+├── worker/                 # Cloudflare Worker API + D1 migrations
+│   ├── migrations/         # 0001_init.sql .. 0005_institution_subscriptions.sql
+│   └── src/                # Hono routes, RAG, storage, email, push, subscription cron
+├── landing/dist/           # Static Bento SaaS landing page (edai.byfaraaz.com)
+├── .github/workflows/      # ci.yml, release.yml, pages.yml
+└── eas.json                # Expo EAS build profiles (development, preview, production)
 ```
 
-### 2. Link to Remote Instance
+---
 
-Connect your local development instance to your live cloud project using your Project Reference ID:
+## Local Development
 
+### 1. Mobile App
 ```bash
-npx supabase link --project-ref <your-project-ref-id>
+npm install
 ```
 
-### 3. Create Database Schemas (First Migrations)
-
-Generate separate timestamped migration files to establish your relational matrices and performance indexing parameters:
-
-```bash
-# Migration A: Enable vector capabilities
-npx supabase migration new enable_pgvector
-
-# Migration B: Setup multi-tenant clients and configuration secrets vault
-npx supabase migration new setup_multi_tenant_vault
-
-# Migration C: Build course vector tracking schemas and HNSW optimizations
-npx supabase migration new add_course_document_vectors
+Configure `.env.local` in the repository root:
+```env
+EXPO_PUBLIC_API_URL=http://127.0.0.1:8787
 ```
 
-_Open the resulting files inside `./supabase/migrations/` and apply the targeted structural PostgreSQL scripts._
-
-### 4. Deploy Serverless Edge Functions
-
-Our isolated edge functions operate with scoped `deno.json` import maps. To bundle dependencies and push your entire suite live, run:
-
+Start the Expo dev server:
 ```bash
-# Deploy all functions simultaneously
-npx supabase functions deploy
-
-# Or target individual workers to isolate compilation feedback
-npx supabase functions deploy grok-chat
-npx supabase functions deploy generate-embeddings
+npm start
 ```
 
-### 5. Push Local Schemas to Production
-
-Execute your local migration sequences against your hosted live instance:
-
+### 2. Cloudflare Worker & D1
 ```bash
-npx supabase db push
+cd worker
+npm install
+
+# Apply local D1 migrations
+npx wrangler d1 migrations apply edai-db --local
+
+# Start local Worker dev server
+npx wrangler dev
 ```
 
-## 🧪 Local Supabase Development (Recommended for Day-to-Day Work)
+Apply migrations & deploy to production manually:
+```bash
+cd worker
+npx wrangler d1 migrations apply edai-db --remote
+npx wrangler deploy
+```
 
-Use the local Supabase stack while developing so you can iterate without depending on the cloud project.
+---
 
-1. **Start the local Supabase services**
+## CI/CD, Releases & Mobile Packages
 
-   ```bash
-   npx supabase start
-   ```
-
-2. **Apply migrations locally**
-
-   ```bash
-   npx supabase migration up
-   ```
-
-3. **Open the local Studio**
-
-   ```bash
-   npx supabase studio
-   ```
-
-4. **Use local env values in your app**
-
-   After `npx supabase start`, copy the local values into your `.env` file:
-
-   ```env
-   EXPO_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321
-   EXPO_PUBLIC_SUPABASE_ANON_KEY=your_local_anon_key
-   ```
-
-   You can fetch the current local anon key with:
-
-   ```bash
-   npx supabase status
-   ```
-
-5. **Stop the local stack when you are done**
-
-   ```bash
-   npx supabase stop
-   ```
-
-> Use the local Supabase instance for development and testing. Use the cloud project only when you are ready to deploy or share changes externally.
-
-## 📦 Local Installation & Getting Started
-
-1.  **Clone the repository:**
-
+- **CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)):** Runs TypeScript checks (`tsc --noEmit` in root and `worker/`) and `expo export --platform ios` on PRs and pushes to `develop`/`main`.
+- **Landing Page ([`.github/workflows/pages.yml`](.github/workflows/pages.yml)):** Deploys `landing/dist/` to GitHub Pages (`edai.byfaraaz.com`) on pushes to `main`.
+- **Release ([`.github/workflows/release.yml`](.github/workflows/release.yml)):** Triggered on GitHub Release publish (or `workflow_dispatch`).
+  1. Applies remote D1 migrations and deploys the Cloudflare Worker (`CLOUDFLARE_API_TOKEN` secret).
+  2. Triggers an **Expo EAS Production Build** (`EXPO_TOKEN` secret) for `android` (`.aab` app-bundle in [`eas.json`](eas.json)), waits for completion, and attaches `edai-android-<tag>.aab` directly to the GitHub Release assets.
+  - You can also view all builds at **[expo.dev](https://expo.dev) → Projects → edai → Builds**, or run `npx eas build:list --platform android`.
+  - To build a directly installable `.apk` locally or via EAS, use the `preview` profile:
     ```bash
-    git clone https://github.com/fvrvz/ed-ai
-    cd ed-ai
-    ```
-
-2.  **Install client-side dependencies:**
-
-    ```bash
-    npm install
-    ```
-
-3.  **Environment Variables Setup:**
-    Create a `.env` file in your root workspace folder and configure your entry keys:
-
-    ```env
-    # Public Supabase Client Access Configuration
-    EXPO_PUBLIC_SUPABASE_URL=your_supabase_project_url
-    EXPO_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anonymous_public_key
-    ```
-
-    _(Note: Master keys for Grok AI and Supabase service roles are intentionally omitted from client env setups. They reside encrypted inside the database vault to guarantee total app safety)._
-
-4.  **Start the Expo application:**
-    ```bash
-    expo start
+    npx eas build --platform android --profile preview
     ```
