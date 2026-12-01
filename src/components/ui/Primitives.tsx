@@ -135,8 +135,8 @@ export const AppButton: React.FC<{
           borderColor: variant === 'secondary' ? theme.borderStrong : 'transparent',
           borderWidth: variant === 'secondary' ? 1 : 0,
           opacity: isDisabled ? 0.5 : pressed ? 0.88 : 1,
-          transform: pressed && !isDisabled ? [{ scale: 0.985 }] : undefined,
         },
+        pressed && !isDisabled ? { transform: [{ scale: 0.985 }] } : null,
         style,
       ]}
     >
