@@ -1,6 +1,6 @@
 import React from 'react';
-import { CampusOperationsView } from '../../../components/campus/CampusScreens';
+import { CampusScreen } from '../../../components/campus/CampusScreen';
 
-export default function AdminCampusScreen() {
-  return <CampusOperationsView />;
+export default function AdminCampusRoute() {
+  return <CampusScreen />;
 }
