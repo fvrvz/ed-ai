@@ -1,9 +1,11 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { api, AuthUser, getStoredToken, setStoredToken, UserRole } from '@lib/api-client';
+import { api, AuthUser, getStoredToken, InstitutionSubscription, setStoredToken, UserRole } from '@lib/api-client';
 import { registerForPushNotificationsAsync } from '@lib/push-notifications';
 
 interface AuthContextValue {
   user: AuthUser | null;
+  institutionSubscription: InstitutionSubscription | null;
+  isSubscriptionLocked: boolean;
   isLoading: boolean;
   isLoggedIn: boolean;
   isSuperAdmin: boolean;
@@ -29,6 +31,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [institutionSubscription, setInstitutionSubscription] = useState<InstitutionSubscription | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
@@ -36,12 +39,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         const token = await getStoredToken();
         if (token) {
-          const { user: me } = await api.me();
+          const { user: me, institutionSubscription: sub } = await api.me();
           setUser(me);
+          setInstitutionSubscription(sub ?? null);
         }
       } catch {
         await setStoredToken(null);
         setUser(null);
+        setInstitutionSubscription(null);
       } finally {
         setIsLoading(false);
       }
@@ -58,6 +63,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const res = await api.login(email, password);
     await setStoredToken(res.token);
     setUser(res.user);
+    setInstitutionSubscription(res.institutionSubscription ?? null);
   };
 
   const register = async (payload: {
@@ -71,6 +77,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const res = await api.register(payload);
     await setStoredToken(res.token);
     setUser(res.user);
+    setInstitutionSubscription(res.institutionSubscription ?? null);
   };
 
   const changePassword = async (payload: { currentPassword?: string; newPassword: string }) => {
@@ -80,8 +87,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const refreshUser = async () => {
-    const { user: me } = await api.me();
+    const { user: me, institutionSubscription: sub } = await api.me();
     setUser(me);
+    setInstitutionSubscription(sub ?? null);
   };
 
   const hasPermission = (perm: string) => {
@@ -92,13 +100,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const logout = async () => {
     await setStoredToken(null);
     setUser(null);
+    setInstitutionSubscription(null);
   };
 
   const role = user?.role;
+  const isSubscriptionLocked = Boolean(
+    user && user.role !== 'super_admin' && institutionSubscription && !institutionSubscription.isActive,
+  );
   return (
     <AuthContext.Provider
       value={{
         user,
+        institutionSubscription,
+        isSubscriptionLocked,
         isLoading,
         isLoggedIn: Boolean(user),
         isSuperAdmin: role === 'super_admin',

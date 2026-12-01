@@ -26,6 +26,33 @@ export default function SuperAdminHomeScreen() {
   const [adminFirstName, setAdminFirstName] = useState('');
   const [creating, setCreating] = useState(false);
   const [adminCreds, setAdminCreds] = useState<{ email: string; password: string } | null>(null);
+  const [updatingSubId, setUpdatingSubId] = useState<string | null>(null);
+
+  const handleToggleSubscription = async (
+    clientId: string,
+    action: 'activate_yearly' | 'disable',
+  ) => {
+    setUpdatingSubId(clientId);
+    try {
+      await api.updateClientSubscription(clientId, {
+        action,
+        plan: action === 'activate_yearly' ? 'campus_yearly' : undefined,
+      });
+      queryClient.invalidateQueries({ queryKey: ['clients'] });
+      showToast({
+        type: 'success',
+        title: action === 'activate_yearly' ? 'Yearly subscription activated' : 'Institution disabled',
+      });
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Update failed',
+        message: err instanceof Error ? err.message : 'Unable to update subscription',
+      });
+    } finally {
+      setUpdatingSubId(null);
+    }
+  };
 
   const clientsQuery = useQuery({
     queryKey: ['clients'],
@@ -229,8 +256,25 @@ export default function SuperAdminHomeScreen() {
                 <Text style={[styles.clientMeta, { color: theme.textMuted, fontFamily: TYPOGRAPHY.mono }]}>
                   {c.code} · {c.user_count} members · {c.course_count} courses
                 </Text>
+                <Text style={[styles.clientMeta, { color: theme.textMuted }]}>
+                  Plan: {c.subscription_status === 'active' ? 'Yearly Active' : c.subscription_status === 'trial' ? '14-Day Trial' : 'Expired / Disabled'}
+                </Text>
               </View>
-              <StatusBadge label={c.is_active ? 'Active' : 'Inactive'} tone="sage" />
+              <View style={{ alignItems: 'flex-end', gap: 6 }}>
+                <StatusBadge
+                  label={c.is_active ? (c.subscription_status === 'trial' ? 'Trial' : 'Active') : 'Disabled'}
+                  tone={c.is_active ? 'sage' : 'terracotta'}
+                />
+                <Pressable
+                  disabled={updatingSubId === c.id}
+                  onPress={() => handleToggleSubscription(c.id, c.is_active ? 'disable' : 'activate_yearly')}
+                  hitSlop={6}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: c.is_active ? theme.terracotta : theme.sage }}>
+                    {updatingSubId === c.id ? 'Updating…' : c.is_active ? 'Disable' : 'Activate Yearly'}
+                  </Text>
+                </Pressable>
+              </View>
             </View>
           ))}
         </EditorialCard>

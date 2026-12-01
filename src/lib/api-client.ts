@@ -20,6 +20,20 @@ export interface AuthUser {
   mustResetPassword?: boolean;
 }
 
+export interface InstitutionSubscription {
+  clientId: string;
+  institutionName: string;
+  institutionCode: string;
+  isActive: boolean;
+  subscriptionStatus: 'trial' | 'active' | 'expired' | 'disabled';
+  subscriptionPlan: string;
+  trialEndsAt: string | null;
+  subscriptionEndsAt: string | null;
+  disabledAt: string | null;
+  deletionScheduledAt: string | null;
+  daysUntilDeletion: number | null;
+}
+
 export interface UserProfile {
   id: string;
   email: string;
@@ -212,7 +226,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 export const api = {
   // Auth
   login: (email: string, password: string) =>
-    request<{ token: string; user: AuthUser }>('/api/auth/login', {
+    request<{ token: string; user: AuthUser; institutionSubscription?: InstitutionSubscription | null }>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     }),
@@ -224,11 +238,11 @@ export const api = {
     institutionCode?: string;
     role?: UserRole;
   }) =>
-    request<{ token: string; user: AuthUser }>('/api/auth/register', {
+    request<{ token: string; user: AuthUser; institutionSubscription?: InstitutionSubscription | null }>('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  me: () => request<{ user: AuthUser }>('/api/auth/me'),
+  me: () => request<{ user: AuthUser; institutionSubscription?: InstitutionSubscription | null }>('/api/auth/me'),
   changePassword: (payload: { currentPassword?: string; newPassword: string }) =>
     request<{ token: string; user: AuthUser }>('/api/auth/change-password', {
       method: 'POST',
@@ -251,7 +265,23 @@ export const api = {
     }),
 
   // Clients (Super Admin)
-  listClients: () => request<{ clients: Array<{ id: string; name: string; code: string; user_count: number; course_count: number; is_active: number }> }>('/api/clients'),
+  listClients: () =>
+    request<{
+      clients: Array<{
+        id: string;
+        name: string;
+        code: string;
+        user_count: number;
+        course_count: number;
+        is_active: number;
+        subscription_status?: string;
+        subscription_plan?: string;
+        trial_ends_at?: string | null;
+        subscription_ends_at?: string | null;
+        disabled_at?: string | null;
+        deletion_scheduled_at?: string | null;
+      }>;
+    }>('/api/clients'),
   createClient: (payload: {
     name: string;
     code: string;
@@ -264,6 +294,14 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  updateClientSubscription: (
+    clientId: string,
+    payload: { action: 'activate_yearly' | 'extend_trial' | 'disable'; plan?: string; days?: number },
+  ) =>
+    request<{ ok: boolean; subscription: InstitutionSubscription }>(`/api/clients/${clientId}/subscription`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
 
   // Institution (Admin)
   getInstitution: () =>
@@ -273,6 +311,14 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ name }),
     }),
+  getInstitutionSubscription: () =>
+    request<{ subscription: InstitutionSubscription }>('/api/institution/subscription'),
+  requestInstitutionSubscription: (payload?: { plan?: string; contactEmail?: string; notes?: string }) =>
+    request<{ ok: boolean; message: string }>('/api/institution/subscription/request', {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    }),
+  exportInstitutionData: () => request<Record<string, unknown>>('/api/institution/export'),
 
   // Settings
   getSettings: (clientId?: string) =>
