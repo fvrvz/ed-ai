@@ -3,6 +3,7 @@ import { cors } from 'hono/cors';
 import type { AppVariables, AuthUser, Env, UserRole } from './types';
 import { hashPassword, signJwt, verifyJwt, verifyPassword } from './lib/crypto';
 import { deleteStorageObject, getStorageObject, putStorageObject } from './lib/storage';
+import { sendEdaiEmail } from './lib/email';
 import { callServerLlm, embedTexts, searchCourseVectors, type RagCitation } from './lib/rag';
 
 function generateTempPassword(length = 12): string {
@@ -448,6 +449,14 @@ app.post('/api/clients', async (c) => {
         'admin',
       )
       .run();
+
+    c.executionCtx.waitUntil(
+      sendEdaiEmail(c.env, {
+        to: body.adminEmail.toLowerCase().trim(),
+        subject: `Welcome to EdAI — ${body.name.trim()}`,
+        text: `Your EdAI Institution Admin account for ${body.name.trim()} (${code}) is ready.\n\nEmail: ${body.adminEmail.toLowerCase().trim()}\nTemporary Password: ${adminTempPassword}\n\nPlease sign in and set a new password on your first login.`,
+      }),
+    );
   }
 
   return c.json({ id, name: body.name.trim(), code, adminTempPassword }, 201);
@@ -577,6 +586,14 @@ app.post('/api/users', async (c) => {
   )
     .bind(id, targetClientId, body.email.toLowerCase().trim(), pwHash, body.firstName.trim(), body.lastName.trim(), body.role, body.phone ?? null)
     .run();
+
+  c.executionCtx.waitUntil(
+    sendEdaiEmail(c.env, {
+      to: body.email.toLowerCase().trim(),
+      subject: 'Your EdAI Account Credentials',
+      text: `Hello ${body.firstName.trim()},\n\nYour EdAI ${body.role} account has been created.\nEmail: ${body.email.toLowerCase().trim()}\nTemporary Password: ${temporaryPassword}\n\nYou will be asked to set your own password on first sign-in.`,
+    }),
+  );
 
   return c.json({ id, email: body.email.toLowerCase().trim(), role: body.role, temporaryPassword }, 201);
 });
@@ -1368,7 +1385,7 @@ app.post('/api/issues/:id/polish', async (c) => {
 
   const issue = await c.env.DB.prepare('SELECT * FROM issues WHERE id = ? AND client_id = ?')
     .bind(issueId, user.clientId)
-    .first<{ id: string; code: string; course_id: string; client_id: string; title: string; context_body: string }>();
+    .first<{ id: string; code: string; course_id: string; client_id: string; created_by: string | null; title: string; context_body: string }>();
   if (!issue) return c.json({ error: 'Issue not found' }, 404);
 
   const settings = await c.env.DB.prepare('SELECT groq_api_key, groq_model_name FROM client_settings WHERE client_id = ?')
@@ -1422,6 +1439,21 @@ app.post('/api/issues/:id/polish', async (c) => {
   )
     .bind(polished, user.id, indexed, issue.id)
     .run();
+
+  if (issue.created_by) {
+    const reporter = await c.env.DB.prepare('SELECT email, first_name FROM users WHERE id = ?')
+      .bind(issue.created_by)
+      .first<{ email: string; first_name: string }>();
+    if (reporter?.email) {
+      c.executionCtx.waitUntil(
+        sendEdaiEmail(c.env, {
+          to: reporter.email,
+          subject: `Issue #${issue.code} Resolved: ${issue.title}`,
+          text: `Hello ${reporter.first_name},\n\nYour course question (#${issue.code}: ${issue.title}) has been answered by faculty:\n\n${polished}`,
+        }),
+      );
+    }
+  }
 
   return c.json({ ok: true, polishedAnswer: polished, isIndexedToRag: Boolean(indexed) });
 });
@@ -1538,6 +1570,24 @@ app.patch('/api/leaves/:id', async (c) => {
   )
     .bind(body.status, user.id, body.reviewNote ?? null, leaveId, user.clientId)
     .run();
+
+  const leaveRow = await c.env.DB.prepare(
+    `SELECT lr.from_date, lr.to_date, u.email, u.first_name
+     FROM leave_requests lr JOIN users u ON u.id = lr.student_id
+     WHERE lr.id = ?`,
+  )
+    .bind(leaveId)
+    .first<{ from_date: string; to_date: string; email: string; first_name: string }>();
+  if (leaveRow?.email) {
+    c.executionCtx.waitUntil(
+      sendEdaiEmail(c.env, {
+        to: leaveRow.email,
+        subject: `Leave Request ${body.status === 'approved' ? 'Approved' : 'Rejected'}`,
+        text: `Hello ${leaveRow.first_name},\n\nYour leave request (${leaveRow.from_date} to ${leaveRow.to_date}) has been ${body.status}.${body.reviewNote ? `\nNote: ${body.reviewNote}` : ''}`,
+      }),
+    );
+  }
+
   return c.json({ ok: true });
 });
 

@@ -9,6 +9,10 @@ TIGRIS_BUCKET = "edai"
 TIGRIS_REGION = "auto"
 DEFAULT_LLM_MODEL = "llama-3.3-70b-versatile"
 RAG_CONFIDENCE_THRESHOLD = "0.62"
+EMAIL_FROM = "noreply@edai.byfaraaz.com"
+
+[[send_email]]
+name = "EMAIL"
 
 [[d1_databases]]
 binding = "DB"

@@ -71,7 +71,7 @@ export const CampusScreen: React.FC = () => {
   const records = (attendanceQuery.data?.records || []).slice(0, 20);
 
   return (
-    <ScreenContainer keyboardAware>
+    <ScreenContainer keyboardAware safeBottom={false}>
       <View style={styles.headerRow}>
         <View style={{ flex: 1 }}>
           <SectionHeading

@@ -42,7 +42,7 @@ export const CoursesScreen: React.FC = () => {
   const courses = data?.courses || [];
 
   return (
-    <ScreenContainer keyboardAware>
+    <ScreenContainer keyboardAware safeBottom={false}>
       <View style={styles.headerRow}>
         <View style={{ flex: 1 }}>
           <SectionHeading

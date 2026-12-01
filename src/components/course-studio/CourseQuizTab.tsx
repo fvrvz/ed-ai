@@ -104,6 +104,7 @@ export function CourseQuizTab({
 const styles = StyleSheet.create({
   scroll: {
     padding: SPACING.md,
+    paddingBottom: SPACING.xxl,
     gap: SPACING.md,
   },
   card: {
