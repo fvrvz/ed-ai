@@ -234,6 +234,21 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  forgotPassword: (email: string) =>
+    request<{ ok: boolean; message: string }>('/api/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
+  resetPasswordWithCode: (payload: { email: string; code: string; newPassword: string }) =>
+    request<{ ok: boolean }>('/api/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  registerPushToken: (token: string, platform: string) =>
+    request<{ ok: boolean }>('/api/notifications/push-token', {
+      method: 'POST',
+      body: JSON.stringify({ token, platform }),
+    }),
 
   // Clients (Super Admin)
   listClients: () => request<{ clients: Array<{ id: string; name: string; code: string; user_count: number; course_count: number; is_active: number }> }>('/api/clients'),
@@ -316,6 +331,39 @@ export const api = {
   setUserStatus: (id: string, isActive: boolean) =>
     request<{ ok: boolean }>(`/api/users/${id}/status`, { method: 'PATCH', body: JSON.stringify({ isActive }) }),
   deleteUser: (id: string) => request<{ ok: boolean }>(`/api/users/${id}`, { method: 'DELETE' }),
+  bulkCreateStudents: (rows: Array<{ firstName: string; lastName?: string; email: string; phone?: string }>) =>
+    request<{
+      created: Array<{ email: string; firstName: string; lastName: string; temporaryPassword: string }>;
+      skipped: Array<{ email: string; reason: string }>;
+    }>('/api/users/bulk', { method: 'POST', body: JSON.stringify({ rows }) }),
+  linkParentStudent: (parentId: string, studentId: string) =>
+    request<{ ok: boolean }>('/api/parents/link', { method: 'POST', body: JSON.stringify({ parentId, studentId }) }),
+  getParentChildren: () =>
+    request<{
+      children: Array<{
+        id: string;
+        name: string;
+        email: string;
+        attendancePercentage: number;
+        quizAveragePercentage: number;
+      }>;
+    }>('/api/parents/children'),
+  createAttendanceQr: (courseId: string) =>
+    request<{ code: string; expiresAt: string }>('/api/attendance/qr', {
+      method: 'POST',
+      body: JSON.stringify({ courseId }),
+    }),
+  checkInAttendance: (code: string) =>
+    request<{ ok: boolean; date: string; courseId: string }>('/api/attendance/check-in', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    }),
+  getCourseOfflineBundle: (courseId: string) =>
+    request<{
+      course: { id: string; title: string; description: string };
+      notes: Array<{ doc_name: string; page_label: string | null; content: string }>;
+      quizzes: Array<{ title: string; questions_json: string }>;
+    }>(`/api/courses/${courseId}/offline-bundle`),
 
   // Org Structure & Analytics & Audit Logs
   listOrgUnits: () => request<{ units: OrgUnitItem[] }>('/api/org-units'),

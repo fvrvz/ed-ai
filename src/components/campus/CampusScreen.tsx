@@ -11,6 +11,7 @@ import { UserMenuButton } from '@components/navigation/UserMenuButton';
 import { AttendanceRow } from '@components/campus/AttendanceRow';
 import { LeaveFormCard } from '@components/campus/LeaveFormCard';
 import { LeaveRequestCard } from '@components/campus/LeaveRequestCard';
+import { QrAttendanceCard } from '@components/campus/QrAttendanceCard';
 import { SPACING, useTheme } from '@theme/tokens';
 
 type CampusTab = 'leaves' | 'attendance';
@@ -119,6 +120,7 @@ export const CampusScreen: React.FC = () => {
         </>
       ) : (
         <>
+          <QrAttendanceCard isStaff={isStaff} />
           {attendanceQuery.isLoading ? (
             <ListSkeleton rows={4} />
           ) : records.length === 0 ? (

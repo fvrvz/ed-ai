@@ -115,19 +115,20 @@ export default function CourseStudioScreen() {
     }
   };
 
-  const handleUploadAndIndex = async () => {
-    if (!courseId || !docTitle.trim() || !docContent.trim()) return;
+  const handleUploadAndIndex = async (override?: { title: string; content: string }) => {
+    const targetTitle = (override?.title ?? docTitle).trim();
+    const targetContent = (override?.content ?? docContent).trim();
+    if (!courseId || !targetTitle || !targetContent) return;
     setDocBusy(true);
     setUploadProgress(20);
     setUploadStage('Uploading material…');
     try {
-      const doc = await api.uploadDocumentText(courseId, docTitle.trim(), docContent.trim());
+      const doc = await api.uploadDocumentText(courseId, targetTitle, targetContent);
       setUploadProgress(55);
       setUploadStage('Preparing study sections…');
-      const raw = docContent.trim();
       const chunks: Array<{ content: string; pageLabel?: string }> = [];
-      for (let i = 0; i < raw.length; i += 900) {
-        chunks.push({ content: raw.slice(i, i + 950), pageLabel: `Part ${chunks.length + 1}` });
+      for (let i = 0; i < targetContent.length; i += 900) {
+        chunks.push({ content: targetContent.slice(i, i + 950), pageLabel: `Part ${chunks.length + 1}` });
       }
       setUploadProgress(80);
       setUploadStage('Adding to course knowledge…');
@@ -136,7 +137,7 @@ export default function CourseStudioScreen() {
       setDocTitle('');
       setDocContent('');
       queryClient.invalidateQueries({ queryKey: ['course-docs', courseId] });
-      Alert.alert('Ready', `Added "${docTitle.trim()}" (${chunks.length} sections) to your course.`);
+      Alert.alert('Ready', `Added "${targetTitle}" (${chunks.length} sections) to your course.`);
     } catch (err) {
       Alert.alert('Upload Failed', err instanceof Error ? err.message : 'Failed to upload material');
     } finally {
@@ -250,6 +251,7 @@ export default function CourseStudioScreen() {
 
       {activeTab === 'materials' ? (
         <CourseMaterialsTab
+          courseId={courseId}
           isStaff={isStaff}
           documents={docsQuery.data?.documents || []}
           docTitle={docTitle}

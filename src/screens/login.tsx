@@ -64,6 +64,11 @@ export default function LoginScreen() {
         />
         <AppButton label="Sign In" onPress={handleLogin} loading={loading} />
         <AppButton
+          label="Forgot password?"
+          variant="ghost"
+          onPress={() => router.push('/(public)/forgot-password' as never)}
+        />
+        <AppButton
           label="Teacher with an institution code? Join here"
           variant="ghost"
           onPress={() => router.push('/(public)/register')}

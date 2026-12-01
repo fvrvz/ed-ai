@@ -24,6 +24,12 @@ export const OverviewScreen: React.FC = () => {
     queryFn: () => api.getReportsOverview(),
   });
 
+  const childrenQuery = useQuery({
+    queryKey: ['parent-children'],
+    queryFn: () => api.getParentChildren(),
+    enabled: user?.role === 'parent',
+  });
+
   const ov = data?.overview;
   const attendance = ov?.attendancePercentage ?? 100;
 
@@ -193,6 +199,33 @@ export const OverviewScreen: React.FC = () => {
       </EditorialCard>
 
       {isStaff ? <InstitutionDashboardSection /> : null}
+
+      {user?.role === 'parent' && (childrenQuery.data?.children || []).length > 0 ? (
+        <>
+          <Text style={[styles.sectionLabel, { color: theme.textMuted }]}>Linked Students</Text>
+          <EditorialCard style={styles.groupedCard}>
+            {(childrenQuery.data?.children || []).map((ch, idx) => (
+              <View
+                key={ch.id}
+                style={[
+                  styles.listRow,
+                  idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border },
+                ]}
+              >
+                <View style={[styles.actionIcon, { backgroundColor: theme.sageSoft }]}>
+                  <Ionicons name="school-outline" size={18} color={theme.sage} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.actionTitle, { color: theme.text }]}>{ch.name}</Text>
+                  <Text style={[styles.actionSub, { color: theme.textMuted }]}>
+                    {ch.attendancePercentage}% attendance · {ch.quizAveragePercentage}% quiz avg
+                  </Text>
+                </View>
+              </View>
+            ))}
+          </EditorialCard>
+        </>
+      ) : null}
     </ScreenContainer>
   );
 };

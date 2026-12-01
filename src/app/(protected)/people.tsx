@@ -14,6 +14,8 @@ import {
 import { NativeActionButton } from '@ui/NativeControls';
 import { ScreenHeader } from '@ui/ScreenHeader';
 import { ListSkeleton } from '@ui/Skeleton';
+import { BulkCsvCard } from '@components/people/BulkCsvCard';
+import { ParentLinkCard } from '@components/people/ParentLinkCard';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@theme/tokens';
 
 export default function PeopleDirectoryScreen() {
@@ -124,7 +126,9 @@ export default function PeopleDirectoryScreen() {
     ]);
   };
 
-  const roleChoices: UserRole[] = canManageInstitution ? ['student', 'teacher'] : ['student'];
+  const roleChoices: UserRole[] = canManageInstitution
+    ? ['student', 'teacher', 'parent']
+    : ['student', 'parent'];
   const users = usersQuery.data?.users || [];
 
   return (
@@ -182,7 +186,7 @@ export default function PeopleDirectoryScreen() {
                   ]}
                 >
                   <Text style={[styles.roleText, { color: active ? theme.sage : theme.text }]}>
-                    {r === 'teacher' ? 'Teacher' : 'Student'}
+                    {r === 'teacher' ? 'Teacher' : r === 'parent' ? 'Parent' : 'Student'}
                   </Text>
                 </Pressable>
               );
@@ -211,6 +215,15 @@ export default function PeopleDirectoryScreen() {
           onPress={handleOnboardUser}
         />
       </EditorialCard>
+
+      <BulkCsvCard
+        onDone={() => {
+          queryClient.invalidateQueries({ queryKey: ['users'] });
+          queryClient.invalidateQueries({ queryKey: ['institution-analytics'] });
+        }}
+      />
+
+      <ParentLinkCard users={users} />
 
       <Text style={[styles.sectionLabel, { color: theme.textMuted }]}>
         Directory ({users.length})

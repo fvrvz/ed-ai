@@ -4,6 +4,7 @@ import type { AppVariables, AuthUser, Env, UserRole } from './types';
 import { hashPassword, signJwt, verifyJwt, verifyPassword } from './lib/crypto';
 import { deleteStorageObject, getStorageObject, putStorageObject } from './lib/storage';
 import { sendEdaiEmail } from './lib/email';
+import { sendExpoPush } from './lib/push';
 import { callServerLlm, embedTexts, searchCourseVectors, type RagCitation } from './lib/rag';
 
 function generateTempPassword(length = 12): string {
@@ -191,6 +192,68 @@ app.post('/api/auth/login', async (c) => {
   return c.json({ token, user: authUser });
 });
 
+app.post('/api/auth/forgot-password', async (c) => {
+  const body = await c.req.json<{ email: string }>();
+  if (!body.email?.trim()) return c.json({ error: 'Email is required' }, 400);
+
+  const userRow = await c.env.DB.prepare('SELECT id, email, first_name, is_active FROM users WHERE email = ?')
+    .bind(body.email.toLowerCase().trim())
+    .first<{ id: string; email: string; first_name: string; is_active: number }>();
+
+  if (userRow && userRow.is_active) {
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const codeHash = await hashPassword(code);
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+    await c.env.DB.prepare(
+      'INSERT INTO password_reset_codes (id, user_id, code_hash, expires_at) VALUES (?, ?, ?, ?)',
+    )
+      .bind(crypto.randomUUID(), userRow.id, codeHash, expiresAt)
+      .run();
+
+    c.executionCtx.waitUntil(
+      sendEdaiEmail(c.env, {
+        to: userRow.email,
+        subject: 'EdAI Password Reset Code',
+        text: `Hello ${userRow.first_name},\n\nYour password reset verification code is: ${code}\n\nThis code expires in 15 minutes.`,
+      }),
+    );
+  }
+
+  return c.json({ ok: true, message: 'If an active account exists, a reset code has been sent.' });
+});
+
+app.post('/api/auth/reset-password', async (c) => {
+  const body = await c.req.json<{ email: string; code: string; newPassword: string }>();
+  if (!body.email?.trim() || !body.code?.trim() || !body.newPassword || body.newPassword.length < 8) {
+    return c.json({ error: 'Email, 6-digit code, and new password (min 8 chars) are required' }, 400);
+  }
+
+  const userRow = await c.env.DB.prepare('SELECT id FROM users WHERE email = ?')
+    .bind(body.email.toLowerCase().trim())
+    .first<{ id: string }>();
+  if (!userRow) return c.json({ error: 'Invalid reset code' }, 400);
+
+  const resetRow = await c.env.DB.prepare(
+    'SELECT id, code_hash, expires_at FROM password_reset_codes WHERE user_id = ? AND used = 0 ORDER BY created_at DESC LIMIT 1',
+  )
+    .bind(userRow.id)
+    .first<{ id: string; code_hash: string; expires_at: string }>();
+  if (!resetRow || new Date(resetRow.expires_at).getTime() < Date.now()) {
+    return c.json({ error: 'Reset code expired or invalid' }, 400);
+  }
+
+  const valid = await verifyPassword(body.code.trim(), resetRow.code_hash);
+  if (!valid) return c.json({ error: 'Invalid reset code' }, 400);
+
+  const nextHash = await hashPassword(body.newPassword);
+  await c.env.DB.prepare('UPDATE users SET password_hash = ?, must_reset_password = 0 WHERE id = ?')
+    .bind(nextHash, userRow.id)
+    .run();
+  await c.env.DB.prepare('UPDATE password_reset_codes SET used = 1 WHERE id = ?').bind(resetRow.id).run();
+
+  return c.json({ ok: true });
+});
+
 // ---------------------------------------------------------------------------
 // Auth Middleware for all remaining /api/* routes
 // ---------------------------------------------------------------------------
@@ -199,6 +262,8 @@ app.use('/api/*', async (c, next) => {
     c.req.path === '/api/health' ||
     c.req.path.startsWith('/api/auth/login') ||
     c.req.path.startsWith('/api/auth/register') ||
+    c.req.path.startsWith('/api/auth/forgot-password') ||
+    c.req.path.startsWith('/api/auth/reset-password') ||
     c.req.path.startsWith('/api/avatars/')
   ) {
     return next();
@@ -596,6 +661,140 @@ app.post('/api/users', async (c) => {
   );
 
   return c.json({ id, email: body.email.toLowerCase().trim(), role: body.role, temporaryPassword }, 201);
+});
+
+app.post('/api/notifications/push-token', async (c) => {
+  const user = c.get('user');
+  const body = await c.req.json<{ token: string; platform?: string }>();
+  if (!body.token?.trim()) return c.json({ error: 'Push token required' }, 400);
+
+  await c.env.DB.prepare(
+    `INSERT INTO expo_push_tokens (id, user_id, token, platform)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(token) DO UPDATE SET user_id = ?, platform = ?, updated_at = datetime('now')`,
+  )
+    .bind(crypto.randomUUID(), user.id, body.token.trim(), body.platform || 'ios', user.id, body.platform || 'ios')
+    .run();
+  return c.json({ ok: true });
+});
+
+app.post('/api/users/bulk', async (c) => {
+  const user = c.get('user');
+  const perms = await getUserDelegatedPermissions(c.env.DB, user.id, user.clientId);
+  const canBulk = ['admin', 'super_admin'].includes(user.role) || (user.role === 'teacher' && perms.includes('onboard_edit_students'));
+  if (!canBulk) return c.json({ error: 'Forbidden' }, 403);
+  if (!user.clientId) return c.json({ error: 'Institution required' }, 400);
+
+  const body = await c.req.json<{
+    rows: Array<{ firstName: string; lastName?: string; email: string; phone?: string }>;
+  }>();
+  const rows = Array.isArray(body.rows) ? body.rows.slice(0, 100) : [];
+
+  const created: Array<{ email: string; firstName: string; lastName: string; temporaryPassword: string }> = [];
+  const skipped: Array<{ email: string; reason: string }> = [];
+
+  for (const r of rows) {
+    const email = (r.email || '').toLowerCase().trim();
+    const firstName = (r.firstName || '').trim();
+    const lastName = (r.lastName || '').trim();
+    if (!email || !firstName) {
+      skipped.push({ email: email || '(missing)', reason: 'Missing email or firstName' });
+      continue;
+    }
+    const existing = await c.env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first();
+    if (existing) {
+      skipped.push({ email, reason: 'Already exists' });
+      continue;
+    }
+    const temporaryPassword = generateTempPassword();
+    const pwHash = await hashPassword(temporaryPassword);
+    await c.env.DB.prepare(
+      'INSERT INTO users (id, client_id, email, password_hash, first_name, last_name, role, phone, must_reset_password) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)',
+    )
+      .bind(crypto.randomUUID(), user.clientId, email, pwHash, firstName, lastName, 'student', r.phone?.trim() || null)
+      .run();
+
+    created.push({ email, firstName, lastName, temporaryPassword });
+    c.executionCtx.waitUntil(
+      sendEdaiEmail(c.env, {
+        to: email,
+        subject: 'Your EdAI Student Credentials',
+        text: `Hello ${firstName},\n\nYour EdAI student account is ready.\nEmail: ${email}\nTemporary Password: ${temporaryPassword}\n\nYou will be asked to set your own password on first sign-in.`,
+      }),
+    );
+  }
+
+  await writeAuditLog(c.env.DB, {
+    clientId: user.clientId,
+    actor: user,
+    action: 'bulk_students_onboarded',
+    targetType: 'user',
+    targetLabel: `${created.length} students`,
+    details: { createdCount: created.length, skippedCount: skipped.length },
+  });
+
+  return c.json({ created, skipped }, 201);
+});
+
+app.post('/api/parents/link', async (c) => {
+  const user = c.get('user');
+  const perms = await getUserDelegatedPermissions(c.env.DB, user.id, user.clientId);
+  const canLink = ['admin', 'super_admin'].includes(user.role) || (user.role === 'teacher' && perms.includes('onboard_edit_students'));
+  if (!canLink) return c.json({ error: 'Forbidden' }, 403);
+  if (!user.clientId) return c.json({ error: 'Institution required' }, 400);
+
+  const body = await c.req.json<{ parentId: string; studentId: string }>();
+  if (!body.parentId || !body.studentId) return c.json({ error: 'parentId and studentId required' }, 400);
+
+  await c.env.DB.prepare(
+    'INSERT OR IGNORE INTO parent_student_links (id, client_id, parent_id, student_id) VALUES (?, ?, ?, ?)',
+  )
+    .bind(crypto.randomUUID(), user.clientId, body.parentId, body.studentId)
+    .run();
+
+  await writeAuditLog(c.env.DB, {
+    clientId: user.clientId,
+    actor: user,
+    action: 'parent_linked',
+    targetType: 'user',
+    targetId: body.studentId,
+    details: { parentId: body.parentId, studentId: body.studentId },
+  });
+
+  return c.json({ ok: true }, 201);
+});
+
+app.get('/api/parents/children', async (c) => {
+  const user = c.get('user');
+  const { results } = await c.env.DB.prepare(
+    `SELECT u.id, u.first_name, u.last_name, u.email,
+      (SELECT COUNT(*) FROM attendance_records ar WHERE ar.student_id = u.id) as total_att,
+      (SELECT COUNT(*) FROM attendance_records ar WHERE ar.student_id = u.id AND ar.status IN ('present', 'late', 'excused')) as present_att,
+      (SELECT AVG(CAST(score AS REAL) / NULLIF(total, 0) * 100) FROM quiz_attempts qa WHERE qa.student_id = u.id) as quiz_avg
+     FROM parent_student_links psl
+     JOIN users u ON u.id = psl.student_id
+     WHERE psl.parent_id = ?`,
+  )
+    .bind(user.id)
+    .all<{
+      id: string;
+      first_name: string;
+      last_name: string;
+      email: string;
+      total_att: number;
+      present_att: number;
+      quiz_avg: number | null;
+    }>();
+
+  return c.json({
+    children: results.map((ch) => ({
+      id: ch.id,
+      name: `${ch.first_name} ${ch.last_name}`.trim(),
+      email: ch.email,
+      attendancePercentage: ch.total_att > 0 ? Math.round((ch.present_att / ch.total_att) * 100) : 100,
+      quizAveragePercentage: ch.quiz_avg !== null ? Math.round(ch.quiz_avg) : 0,
+    })),
+  });
 });
 
 app.patch('/api/users/:id', async (c) => {
@@ -1441,18 +1640,13 @@ app.post('/api/issues/:id/polish', async (c) => {
     .run();
 
   if (issue.created_by) {
-    const reporter = await c.env.DB.prepare('SELECT email, first_name FROM users WHERE id = ?')
-      .bind(issue.created_by)
-      .first<{ email: string; first_name: string }>();
-    if (reporter?.email) {
-      c.executionCtx.waitUntil(
-        sendEdaiEmail(c.env, {
-          to: reporter.email,
-          subject: `Issue #${issue.code} Resolved: ${issue.title}`,
-          text: `Hello ${reporter.first_name},\n\nYour course question (#${issue.code}: ${issue.title}) has been answered by faculty:\n\n${polished}`,
-        }),
-      );
-    }
+    c.executionCtx.waitUntil(
+      sendExpoPush(c.env.DB, [issue.created_by], {
+        title: `Issue #${issue.code} Resolved`,
+        body: `Faculty answered: ${issue.title}`,
+        data: { courseId: issue.course_id, issueId: issue.id },
+      }),
+    );
   }
 
   return c.json({ ok: true, polishedAnswer: polished, isIndexedToRag: Boolean(indexed) });
@@ -1572,23 +1766,114 @@ app.patch('/api/leaves/:id', async (c) => {
     .run();
 
   const leaveRow = await c.env.DB.prepare(
-    `SELECT lr.from_date, lr.to_date, u.email, u.first_name
-     FROM leave_requests lr JOIN users u ON u.id = lr.student_id
-     WHERE lr.id = ?`,
+    'SELECT student_id, from_date, to_date FROM leave_requests WHERE id = ?',
   )
     .bind(leaveId)
-    .first<{ from_date: string; to_date: string; email: string; first_name: string }>();
-  if (leaveRow?.email) {
+    .first<{ student_id: string; from_date: string; to_date: string }>();
+  if (leaveRow?.student_id) {
     c.executionCtx.waitUntil(
-      sendEdaiEmail(c.env, {
-        to: leaveRow.email,
-        subject: `Leave Request ${body.status === 'approved' ? 'Approved' : 'Rejected'}`,
-        text: `Hello ${leaveRow.first_name},\n\nYour leave request (${leaveRow.from_date} to ${leaveRow.to_date}) has been ${body.status}.${body.reviewNote ? `\nNote: ${body.reviewNote}` : ''}`,
+      sendExpoPush(c.env.DB, [leaveRow.student_id], {
+        title: `Leave ${body.status === 'approved' ? 'Approved' : 'Rejected'}`,
+        body: `Your leave (${leaveRow.from_date} to ${leaveRow.to_date}) was ${body.status}.`,
+        data: { leaveId },
       }),
     );
   }
 
   return c.json({ ok: true });
+});
+
+app.post('/api/attendance/qr', async (c) => {
+  const user = c.get('user');
+  if (!['admin', 'teacher', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
+  if (!user.clientId) return c.json({ error: 'Institution required' }, 400);
+
+  const body = await c.req.json<{ courseId: string }>();
+  if (!body.courseId) return c.json({ error: 'courseId required' }, 400);
+
+  const code = `EDAI-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+  await c.env.DB.prepare(
+    'INSERT INTO attendance_sessions (id, client_id, course_id, teacher_id, code, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
+  )
+    .bind(crypto.randomUUID(), user.clientId, body.courseId, user.id, code, expiresAt)
+    .run();
+
+  return c.json({ code, expiresAt }, 201);
+});
+
+app.post('/api/attendance/check-in', async (c) => {
+  const user = c.get('user');
+  const body = await c.req.json<{ code: string }>();
+  if (!body.code?.trim()) return c.json({ error: 'Check-in code required' }, 400);
+
+  const session = await c.env.DB.prepare(
+    'SELECT id, client_id, course_id, expires_at FROM attendance_sessions WHERE code = ?',
+  )
+    .bind(body.code.trim().toUpperCase())
+    .first<{ id: string; client_id: string; course_id: string; expires_at: string }>();
+
+  if (!session || new Date(session.expires_at).getTime() < Date.now()) {
+    return c.json({ error: 'Invalid or expired check-in code' }, 400);
+  }
+  if (session.client_id !== user.clientId) return c.json({ error: 'Session belongs to another institution' }, 403);
+
+  const today = new Date().toISOString().slice(0, 10);
+  await c.env.DB.prepare(
+    `INSERT INTO attendance_records (id, client_id, course_id, student_id, attendance_date, status, marked_by)
+     VALUES (?, ?, ?, ?, ?, 'present', ?)
+     ON CONFLICT(course_id, student_id, attendance_date) DO UPDATE SET status = 'present'`,
+  )
+    .bind(crypto.randomUUID(), session.client_id, session.course_id, user.id, today, user.id)
+    .run();
+
+  const { results: parents } = await c.env.DB.prepare(
+    'SELECT parent_id FROM parent_student_links WHERE student_id = ?',
+  )
+    .bind(user.id)
+    .all<{ parent_id: string }>();
+  if (parents.length > 0) {
+    c.executionCtx.waitUntil(
+      sendExpoPush(
+        c.env.DB,
+        parents.map((p) => p.parent_id),
+        {
+          title: 'Attendance Check-In',
+          body: `${user.firstName} checked in present today.`,
+        },
+      ),
+    );
+  }
+
+  return c.json({ ok: true, date: today, courseId: session.course_id });
+});
+
+app.get('/api/courses/:id/offline-bundle', async (c) => {
+  const user = c.get('user');
+  const courseId = c.req.param('id');
+  const course = await c.env.DB.prepare('SELECT id, title, description FROM courses WHERE id = ? AND client_id = ?')
+    .bind(courseId, user.clientId)
+    .first<{ id: string; title: string; description: string }>();
+  if (!course) return c.json({ error: 'Course not found' }, 404);
+
+  const { results: notes } = await c.env.DB.prepare(
+    `SELECT d.name as doc_name, dc.page_label, dc.content
+     FROM document_chunks dc
+     JOIN documents d ON d.id = dc.document_id
+     WHERE dc.course_id = ? AND dc.client_id = ?
+     ORDER BY d.created_at DESC, dc.chunk_index ASC
+     LIMIT 60`,
+  )
+    .bind(courseId, user.clientId)
+    .all<{ doc_name: string; page_label: string | null; content: string }>();
+
+  const { results: quizzes } = await c.env.DB.prepare(
+    'SELECT title, questions_json FROM quizzes WHERE course_id = ? AND client_id = ? ORDER BY created_at DESC LIMIT 5',
+  )
+    .bind(courseId, user.clientId)
+    .all<{ title: string; questions_json: string }>();
+
+  return c.json({ course, notes, quizzes });
 });
 
 app.get('/api/courses/:id/quizzes', async (c) => {
@@ -1634,6 +1919,25 @@ app.post('/api/courses/:id/quizzes/generate', async (c) => {
   )
     .bind(id, user.clientId, courseId, user.id, body.title.trim(), rawJson)
     .run();
+
+  const { results: students } = await c.env.DB.prepare(
+    "SELECT id FROM users WHERE client_id = ? AND role = 'student' AND is_active = 1",
+  )
+    .bind(user.clientId)
+    .all<{ id: string }>();
+  if (students.length > 0) {
+    c.executionCtx.waitUntil(
+      sendExpoPush(
+        c.env.DB,
+        students.map((s) => s.id),
+        {
+          title: 'New Practice Quiz Posted',
+          body: body.title.trim(),
+          data: { courseId, quizId: id },
+        },
+      ),
+    );
+  }
 
   return c.json({ id, title: body.title.trim(), questionsJson: rawJson }, 201);
 });
