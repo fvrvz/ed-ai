@@ -42,15 +42,17 @@ export const CoursesScreen: React.FC = () => {
         <View style={{ flex: 1 }}>
           <SectionHeading
             title="Courses"
-            subtitle="Open a course for AI tutor, materials, quizzes, and issues."
+            subtitle="Open a course for study assistant, notes, quizzes, and Q&A."
           />
         </View>
         {isStaff ? (
-          <NativeActionButton
-            title={showCreate ? 'Close' : '+ New'}
-            variant="secondary"
-            onPress={() => setShowCreate((prev) => !prev)}
-          />
+          <View style={styles.newBtnWrap}>
+            <NativeActionButton
+              title={showCreate ? 'Close' : '+ New'}
+              variant="secondary"
+              onPress={() => setShowCreate((prev) => !prev)}
+            />
+          </View>
         ) : null}
       </View>
 
@@ -69,38 +71,40 @@ export const CoursesScreen: React.FC = () => {
           </Text>
         </EditorialCard>
       ) : (
-        <>
-          {courses.map((course) => (
+        <EditorialCard style={styles.groupedCard}>
+          {courses.map((course, idx) => (
             <Pressable
               key={course.id}
               onPress={() => router.push(`/(protected)/course/${course.id}`)}
-              style={({ pressed }) => [pressed && { opacity: 0.85 }]}
+              style={({ pressed }) => [
+                styles.courseRow,
+                idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border },
+                pressed && { backgroundColor: theme.bgElevated },
+              ]}
             >
-              <EditorialCard style={styles.courseCard}>
-                <View style={styles.courseTop}>
-                  <View style={[styles.courseIcon, { backgroundColor: theme.sageSoft }]}>
-                    <Ionicons name="book-outline" size={18} color={theme.sage} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.courseTitle, { color: theme.text }]} numberOfLines={1}>
-                      {course.title}
-                    </Text>
-                    <Text style={[styles.courseDesc, { color: theme.textMuted }]} numberOfLines={2}>
-                      {course.description || 'Course workspace'}
-                    </Text>
-                  </View>
-                  <Ionicons name="chevron-forward" size={18} color={theme.textSubtle} />
-                </View>
+              <View style={[styles.courseIcon, { backgroundColor: theme.sageSoft }]}>
+                <Text style={[styles.courseInitial, { color: theme.sage }]}>
+                  {(course.title?.[0] || 'C').toUpperCase()}
+                </Text>
+              </View>
+              <View style={{ flex: 1, gap: 3 }}>
+                <Text style={[styles.courseTitle, { color: theme.text }]} numberOfLines={1}>
+                  {course.title}
+                </Text>
+                <Text style={[styles.courseDesc, { color: theme.textMuted }]} numberOfLines={1}>
+                  {course.description || 'Course workspace'}
+                </Text>
                 <View style={styles.courseMeta}>
                   <StatusBadge
                     label={course.socratic_mode ? 'Socratic Tutor' : 'Direct Answers'}
                     tone={course.socratic_mode ? 'sage' : 'neutral'}
                   />
                 </View>
-              </EditorialCard>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={theme.textSubtle} />
             </Pressable>
           ))}
-        </>
+        </EditorialCard>
       )}
     </ScreenContainer>
   );
@@ -113,33 +117,42 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: SPACING.sm,
   },
-  courseCard: {
-    gap: SPACING.sm,
+  newBtnWrap: {
+    width: 96,
   },
-  courseTop: {
+  groupedCard: {
+    padding: 0,
+    overflow: 'hidden',
+  },
+  courseRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.md,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md + 2,
   },
   courseIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: RADII.sm,
+    width: 42,
+    height: 42,
+    borderRadius: RADII.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  courseTitle: {
+  courseInitial: {
     fontSize: 16,
+    fontWeight: '700',
+  },
+  courseTitle: {
+    fontSize: 15,
     fontWeight: '600',
   },
   courseDesc: {
-    fontSize: 13,
-    marginTop: 2,
+    fontSize: 12,
   },
   courseMeta: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.xs,
+    marginTop: 2,
   },
   emptyCard: {
     alignItems: 'center',

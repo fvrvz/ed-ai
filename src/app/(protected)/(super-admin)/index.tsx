@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
 import { api } from '@lib/api-client';
@@ -12,7 +12,7 @@ import {
 } from '@ui/Primitives';
 import { NativeActionButton } from '@ui/NativeControls';
 import { ProfileAppearanceSection } from '@components/settings/ProfileAppearanceSection';
-import { SPACING, TYPOGRAPHY, useTheme } from '@theme/tokens';
+import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@theme/tokens';
 
 export default function SuperAdminHomeScreen() {
   const theme = useTheme();
@@ -23,6 +23,7 @@ export default function SuperAdminHomeScreen() {
   const [adminEmail, setAdminEmail] = useState('');
   const [adminFirstName, setAdminFirstName] = useState('');
   const [creating, setCreating] = useState(false);
+  const [adminCreds, setAdminCreds] = useState<{ email: string; password: string } | null>(null);
 
   const clientsQuery = useQuery({
     queryKey: ['clients'],
@@ -36,23 +37,20 @@ export default function SuperAdminHomeScreen() {
     }
     setCreating(true);
     try {
-      await api.createClient({
+      const res = await api.createClient({
         name: name.trim(),
         code: code.trim(),
         adminEmail: adminEmail.trim() || undefined,
         adminFirstName: adminFirstName.trim() || undefined,
       });
+      if (res.adminTempPassword && adminEmail.trim()) {
+        setAdminCreds({ email: adminEmail.trim(), password: res.adminTempPassword });
+      }
       setName('');
       setCode('');
       setAdminEmail('');
       setAdminFirstName('');
       queryClient.invalidateQueries({ queryKey: ['clients'] });
-      Alert.alert(
-        'Institution Onboarded',
-        adminEmail.trim()
-          ? 'Institution and admin account created (temporary password: Edai@2026).'
-          : 'Institution created.',
-      );
     } catch (err) {
       Alert.alert('Error', err instanceof Error ? err.message : 'Failed to create institution');
     } finally {
@@ -66,6 +64,31 @@ export default function SuperAdminHomeScreen() {
         title="Institutions"
         subtitle="Onboard institutions and provision their administrator accounts."
       />
+
+      {adminCreds ? (
+        <EditorialCard style={[styles.card, { borderColor: theme.sage, borderWidth: 1.5 }]}>
+          <View style={styles.rowBetween}>
+            <StatusBadge label="Admin Credentials" tone="sage" />
+            <Pressable onPress={() => setAdminCreds(null)} hitSlop={8}>
+              <Ionicons name="close" size={18} color={theme.textMuted} />
+            </Pressable>
+          </View>
+          <Text style={[styles.clientName, { color: theme.text }]}>{adminCreds.email}</Text>
+          <View style={[styles.pwBox, { backgroundColor: theme.bgElevated }]}>
+            <Text style={[styles.pwValue, { color: theme.text, fontFamily: TYPOGRAPHY.mono }]}>
+              {adminCreds.password}
+            </Text>
+          </View>
+          <NativeActionButton
+            title="Share Credentials"
+            onPress={() =>
+              Share.share({
+                message: `Your EdAI Institution Admin account is ready.\nEmail: ${adminCreds.email}\nTemporary Password: ${adminCreds.password}\nYou will be asked to set a new password on your first sign-in.`,
+              })
+            }
+          />
+        </EditorialCard>
+      ) : null}
 
       <EditorialCard style={styles.card}>
         <View style={styles.titleRow}>
@@ -149,5 +172,13 @@ const styles = StyleSheet.create({
   clientMeta: {
     fontSize: 12,
     marginTop: 2,
+  },
+  pwBox: {
+    borderRadius: RADII.md,
+    padding: SPACING.md,
+  },
+  pwValue: {
+    fontSize: 15,
+    fontWeight: '700',
   },
 });

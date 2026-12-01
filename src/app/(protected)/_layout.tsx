@@ -25,6 +25,9 @@ export default function ProtectedLayout() {
       <Stack.Protected guard={!mustReset}>
         <Stack.Screen name="course/[id]" />
       </Stack.Protected>
+      <Stack.Protected guard={!mustReset && (isAdmin || isTeacher || isSuperAdmin)}>
+        <Stack.Screen name="people" />
+      </Stack.Protected>
     </Stack>
   );
 }
