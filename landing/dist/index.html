@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EdAI — Smart Campus &amp; Study Companion for Schools &amp; Colleges</title>
+  <meta name="description" content="Course-grounded AI study assistant, 1-tap QR attendance, offline flashcards, parent portal, and class-level insights for modern institutions." />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #F7F8FA;
+      --card: #FFFFFF;
+      --elevated: #EEF0F4;
+      --ink: #0F172A;
+      --muted: #475569;
+      --subtle: #64748B;
+      --border: #E2E8F0;
+      --accent: #3B5BDB;
+      --accent-soft: #EEF2FF;
+      --teal: #0D9488;
+      --teal-soft: #CCFBF1;
+      --amber: #D97706;
+      --amber-soft: #FEF3C7;
+      --dark: #0F172A;
+      --radius: 20px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: inherit; text-decoration: none; }
+    .container { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+    /* Nav */
+    header {
+      position: sticky; top: 0; z-index: 50;
+      background: rgba(247, 248, 250, 0.85);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      display: flex; align-items: center; justify-content: space-between;
+      height: 68px; gap: 16px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 19px; letter-spacing: -0.02em; }
+    .brand img { width: 32px; height: 32px; border-radius: 9px; }
+    .nav-links { display: flex; align-items: center; gap: 28px; font-size: 14px; font-weight: 600; color: var(--muted); }
+    .nav-links a:hover { color: var(--ink); }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      height: 44px; padding: 0 20px; border-radius: 12px; border: 1px solid transparent;
+      font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+      transition: transform 0.15s ease, opacity 0.15s ease, background 0.15s ease;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-primary:hover { opacity: 0.92; }
+    .btn-secondary { background: var(--card); color: var(--ink); border-color: var(--border); }
+    .btn-secondary:hover { background: var(--elevated); }
+
+    /* Hero */
+    .hero { padding: 72px 0 56px; display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 40px; align-items: center; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 12px; border-radius: 999px;
+      background: var(--accent-soft); color: var(--accent);
+      font-size: 12px; font-weight: 700; margin-bottom: 18px;
+    }
+    h1 { font-size: clamp(34px, 4.6vw, 52px); line-height: 1.08; letter-spacing: -0.03em; font-weight: 800; margin-bottom: 18px; }
+    .hero p { font-size: 17px; color: var(--muted); max-width: 540px; margin-bottom: 28px; }
+    .hero-cta { display: flex; flex-wrap: wrap; gap: 12px; }
+    .trust-note { margin-top: 16px; font-size: 13px; color: var(--subtle); }
+
+    /* Bento Preview Mock */
+    .preview-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 24px;
+      padding: 22px; box-shadow: 0 18px 40px rgba(15, 23, 42, 0.06);
+      display: flex; flex-direction: column; gap: 16px;
+    }
+    .dark-pulse {
+      background: var(--dark); color: #fff; border-radius: 18px; padding: 18px;
+    }
+    .dark-pulse small { color: #94A3B8; font-size: 12px; font-weight: 600; display: block; }
+    .dark-pulse strong { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; display: block; margin: 4px 0 10px; }
+    .pulse-bar { height: 7px; border-radius: 999px; background: rgba(255,255,255,0.14); overflow: hidden; }
+    .pulse-bar span { display: block; height: 100%; width: 92%; background: #818CF8; border-radius: 999px; }
+    .cols-chart { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; height: 112px; padding-top: 8px; }
+    .col-item { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; justify-content: flex-end; }
+    .col-track { width: 100%; max-width: 34px; height: 84px; background: var(--elevated); border-radius: 8px; display: flex; align-items: flex-end; overflow: hidden; }
+    .col-fill { width: 100%; border-radius: 8px 8px 0 0; }
+    .col-label { font-size: 11px; font-weight: 600; color: var(--subtle); }
+
+    /* Sections */
+    section { padding: 64px 0; }
+    .section-head { text-align: center; max-width: 640px; margin: 0 auto 40px; }
+    .section-head h2 { font-size: clamp(26px, 3.2vw, 36px); letter-spacing: -0.02em; font-weight: 800; margin-bottom: 10px; }
+    .section-head p { color: var(--muted); font-size: 16px; }
+
+    /* Bento Grid */
+    .bento-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+    .bento-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 24px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .icon-box {
+      width: 42px; height: 42px; border-radius: 12px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px; font-weight: 700; margin-bottom: 4px;
+    }
+    .bento-card h3 { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
+    .bento-card p { font-size: 14px; color: var(--muted); }
+
+    /* Roles Strip */
+    .roles-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+    .role-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 20px;
+    }
+    .role-tag { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); margin-bottom: 6px; }
+    .role-card h4 { font-size: 16px; font-weight: 700; margin-bottom: 6px; }
+    .role-card p { font-size: 13px; color: var(--muted); }
+
+    /* Pricing */
+    .pricing-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; align-items: stretch; }
+    .price-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 24px;
+      padding: 28px; display: flex; flex-direction: column; gap: 18px;
+    }
+    .price-card.featured {
+      border: 2px solid var(--accent);
+      box-shadow: 0 20px 44px rgba(59, 91, 219, 0.12);
+    }
+    .price-top { display: flex; align-items: center; justify-content: space-between; }
+    .price-name { font-size: 18px; font-weight: 700; }
+    .price-val { font-size: 38px; font-weight: 800; letter-spacing: -0.03em; }
+    .price-val span { font-size: 14px; font-weight: 600; color: var(--subtle); }
+    .price-list { list-style: none; display: flex; flex-direction: column; gap: 10px; font-size: 14px; color: var(--muted); flex: 1; }
+    .price-list li::before { content: "✓"; color: var(--teal); font-weight: 800; margin-right: 8px; }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.5);
+      display: none; align-items: center; justify-content: center; padding: 20px; z-index: 100;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--card); border: 1px solid var(--border); border-radius: 24px;
+      padding: 28px; width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: 14px;
+    }
+    .modal input, .modal select {
+      width: 100%; height: 46px; border-radius: 12px; border: 1px solid var(--border);
+      padding: 0 14px; font-family: inherit; font-size: 14px; background: var(--bg);
+    }
+    footer { border-top: 1px solid var(--border); padding: 32px 0; text-align: center; font-size: 13px; color: var(--subtle); }
+
+    @media (max-width: 900px) {
+      .hero, .bento-grid, .roles-grid, .pricing-grid { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a href="#" class="brand">
+        <img src="/favicon.svg" alt="EdAI" />
+        <span>EdAI</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#features">Features</a>
+        <a href="#roles">Roles</a>
+        <a href="#pricing">Yearly Pricing</a>
+      </nav>
+      <button class="btn btn-primary" onclick="openPlanModal('Free Trial (14 Days)')">Start Free Trial</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="container hero">
+      <div>
+        <div class="pill">Built for Schools, Colleges &amp; Coaching Institutes</div>
+        <h1>The smart campus companion built for modern institutions.</h1>
+        <p>
+          Give students a course-grounded AI study assistant, 1-tap QR attendance, and offline flashcards — while leaders get class-level analytics, parent updates, and full audit control.
+        </p>
+        <div class="hero-cta">
+          <button class="btn btn-primary" onclick="openPlanModal('Free Trial (14 Days)')">Start 14-Day Free Trial</button>
+          <a href="#pricing" class="btn btn-secondary">View Yearly Plans</a>
+        </div>
+        <div class="trust-note">Free trial for up to 50 students · Yearly plans for full campuses · iOS &amp; Android</div>
+      </div>
+
+      <div class="preview-card">
+        <div class="dark-pulse">
+          <small>Campus Pulse · Grade 12 Science</small>
+          <strong>94% Attendance</strong>
+          <div class="pulse-bar"><span></span></div>
+        </div>
+        <div class="cols-chart">
+          <div class="col-item">
+            <div class="col-track"><div class="col-fill" style="height:92%; background:#3B5BDB;"></div></div>
+            <span class="col-label">Present</span>
+          </div>
+          <div class="col-item">
+            <div class="col-track"><div class="col-fill" style="height:86%; background:#0D9488;"></div></div>
+            <span class="col-label">Quizzes</span>
+          </div>
+          <div class="col-item">
+            <div class="col-track"><div class="col-fill" style="height:78%; background:#D97706;"></div></div>
+            <span class="col-label">Notes</span>
+          </div>
+          <div class="col-item">
+            <div class="col-track"><div class="col-fill" style="height:95%; background:#3B5BDB;"></div></div>
+            <span class="col-label">Parents</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="container">
+      <div class="section-head">
+        <h2>Everything your campus needs in one mobile app</h2>
+        <p>Designed for clarity, speed, and zero technical complexity for students, teachers, parents, and principals.</p>
+      </div>
+      <div class="bento-grid">
+        <div class="bento-card">
+          <div class="icon-box" style="background:var(--accent-soft); color:var(--accent);">✦</div>
+          <h3>Course-Grounded AI Tutor</h3>
+          <p>Answers strictly from your faculty’s PDF, DOCX, and lecture notes — with Socratic hints so students truly learn.</p>
+        </div>
+        <div class="bento-card">
+          <div class="icon-box" style="background:var(--teal-soft); color:var(--teal);">⚡</div>
+          <h3>Offline Notes &amp; Flashcards</h3>
+          <p>Students save course notes and spaced-repetition flashcards on their phone to revise anywhere without internet.</p>
+        </div>
+        <div class="bento-card">
+          <div class="icon-box" style="background:var(--amber-soft); color:var(--amber);">▣</div>
+          <h3>1-Tap QR Attendance</h3>
+          <p>Teachers generate a 10-minute class code; students scan to check in while parents receive instant push alerts.</p>
+        </div>
+        <div class="bento-card">
+          <div class="icon-box" style="background:var(--accent-soft); color:var(--accent);">⚑</div>
+          <h3>Parent Portal &amp; Alerts</h3>
+          <p>Link guardian accounts to students for real-time visibility into attendance rates, quiz scores, and leave approvals.</p>
+        </div>
+        <div class="bento-card">
+          <div class="icon-box" style="background:var(--teal-soft); color:var(--teal);">◈</div>
+          <h3>Delegated Class Heads</h3>
+          <p>Organize departments, classes, and batches, appoint unit leads with custom permissions, and track every change in Audit History.</p>
+        </div>
+        <div class="bento-card">
+          <div class="icon-box" style="background:var(--amber-soft); color:var(--amber);">↑</div>
+          <h3>Bulk CSV Onboarding</h3>
+          <p>Import an entire class roster from CSV in seconds, generate unique one-time passwords, and export a credentials sheet.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="roles" class="container">
+      <div class="section-head">
+        <h2>Tailored workspace for every role</h2>
+        <p>Clear responsibilities and secure access from day one.</p>
+      </div>
+      <div class="roles-grid">
+        <div class="role-card">
+          <div class="role-tag">Institution</div>
+          <h4>Principals &amp; Admins</h4>
+          <p>Manage departments, appoint class heads, inspect analytics charts, activate/disable accounts, and review audit logs.</p>
+        </div>
+        <div class="role-card">
+          <div class="role-tag">Faculty</div>
+          <h4>Teachers &amp; Leads</h4>
+          <p>Upload course PDFs/notes, generate practice quizzes, polish student questions, and run QR attendance check-ins.</p>
+        </div>
+        <div class="role-card">
+          <div class="role-tag">Learners</div>
+          <h4>Students</h4>
+          <p>Ask the AI tutor, study offline flashcards, scan QR codes for attendance, and submit leave requests in seconds.</p>
+        </div>
+        <div class="role-card">
+          <div class="role-tag">Guardians</div>
+          <h4>Parents</h4>
+          <p>Stay informed with live attendance notifications, quiz averages, and leave status for each linked child.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="pricing" class="container">
+      <div class="section-head">
+        <h2>Simple yearly subscriptions</h2>
+        <p>Start with a free trial for your campus, then upgrade to an annual institutional license.</p>
+      </div>
+      <div class="pricing-grid">
+        <div class="price-card">
+          <div class="price-top">
+            <span class="price-name">Free Trial</span>
+            <span class="pill" style="margin:0;">14 Days</span>
+          </div>
+          <div class="price-val">$0 <span>/ 14 days</span></div>
+          <ul class="price-list">
+            <li>Up to 50 students &amp; 5 teachers</li>
+            <li>Up to 5 active courses</li>
+            <li>AI Study Assistant &amp; Practice Quizzes</li>
+            <li>1-Tap QR Attendance &amp; Leaves</li>
+            <li>Parent Portal &amp; Push Alerts</li>
+          </ul>
+          <button class="btn btn-secondary" onclick="openPlanModal('Free Trial (14 Days)')">Start Free Trial</button>
+        </div>
+
+        <div class="price-card featured">
+          <div class="price-top">
+            <span class="price-name">Campus Yearly</span>
+            <span class="pill" style="margin:0;">Most Popular</span>
+          </div>
+          <div class="price-val">$499 <span>/ year</span></div>
+          <ul class="price-list">
+            <li>Up to 500 students &amp; unlimited teachers</li>
+            <li>Unlimited courses, PDF/DOCX uploads &amp; offline notes</li>
+            <li>Bulk CSV student onboarding &amp; credentials export</li>
+            <li>Class &amp; Department Heads with custom permissions</li>
+            <li>Full Audit History &amp; class-filtered analytics charts</li>
+          </ul>
+          <button class="btn btn-primary" onclick="openPlanModal('Campus Yearly ($499/year)')">Subscribe Yearly</button>
+        </div>
+
+        <div class="price-card">
+          <div class="price-top">
+            <span class="price-name">Institution Enterprise</span>
+          </div>
+          <div class="price-val">$1,299 <span>/ year</span></div>
+          <ul class="price-list">
+            <li>Unlimited students, staff &amp; departments</li>
+            <li>Multi-campus hierarchy &amp; custom AI provider keys</li>
+            <li>Dedicated onboarding &amp; data import assistance</li>
+            <li>Priority support &amp; SLA guarantee</li>
+          </ul>
+          <button class="btn btn-secondary" onclick="openPlanModal('Institution Enterprise ($1,299/year)')">Request Yearly License</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      © 2026 EdAI · Smart Campus &amp; Study Companion · <a href="mailto:noreply@edai.byfaraaz.com">edai.byfaraaz.com</a>
+    </div>
+  </footer>
+
+  <div id="planModal" class="modal-backdrop" onclick="if(event.target===this) closePlanModal()">
+    <form class="modal" onsubmit="submitPlan(event)">
+      <h3 id="modalTitle" style="font-size:20px; font-weight:800;">Start Your Free Trial</h3>
+      <p style="font-size:13px; color:var(--muted);">Enter your institution details and we will provision your admin workspace.</p>
+      <input id="instName" type="text" placeholder="School or Institution Name" required />
+      <input id="adminEmail" type="email" placeholder="Principal / Admin Email" required />
+      <input id="adminPhone" type="tel" placeholder="Contact Phone Number" required />
+      <select id="planSelect">
+        <option value="Free Trial (14 Days)">Free Trial (14 Days)</option>
+        <option value="Campus Yearly ($499/year)">Campus Yearly ($499/year)</option>
+        <option value="Institution Enterprise ($1,299/year)">Institution Enterprise ($1,299/year)</option>
+      </select>
+      <div style="display:flex; gap:10px; margin-top:4px;">
+        <button type="button" class="btn btn-secondary" style="flex:1;" onclick="closePlanModal()">Cancel</button>
+        <button type="submit" class="btn btn-primary" style="flex:1;">Continue</button>
+      </div>
+    </form>
+  </div>
+
+  <script>
+    function openPlanModal(plan) {
+      document.getElementById('planSelect').value = plan;
+      document.getElementById('modalTitle').textContent = plan.includes('Free') ? 'Start Your 14-Day Free Trial' : 'Request Yearly Subscription';
+      document.getElementById('planModal').classList.add('open');
+    }
+    function closePlanModal() {
+      document.getElementById('planModal').classList.remove('open');
+    }
+    function submitPlan(e) {
+      e.preventDefault();
+      var inst = document.getElementById('instName').value;
+      var plan = document.getElementById('planSelect').value;
+      closePlanModal();
+      alert('Thank you! Your request for "' + plan + '" for ' + inst + ' has been received. Our onboarding team will reach out shortly.');
+      e.target.reset();
+    }
+  </script>
+</body>
+</html>
