@@ -21,8 +21,9 @@ export const ScreenContainer: React.FC<{
   children: React.ReactNode;
   scroll?: boolean;
   keyboardAware?: boolean;
+  safeBottom?: boolean;
   style?: ViewStyle;
-}> = ({ children, scroll = true, keyboardAware = false, style }) => {
+}> = ({ children, scroll = true, keyboardAware = false, safeBottom = true, style }) => {
   const theme = useTheme();
 
   const inner = scroll ? (
@@ -39,7 +40,10 @@ export const ScreenContainer: React.FC<{
   );
 
   return (
-    <SafeAreaView style={[styles.flex, { backgroundColor: theme.bg }]} edges={['top', 'left', 'right']}>
+    <SafeAreaView
+      style={[styles.flex, { backgroundColor: theme.bg }]}
+      edges={safeBottom ? ['top', 'left', 'right', 'bottom'] : ['top', 'left', 'right']}
+    >
       {keyboardAware ? (
         <KeyboardAvoidingView
           style={styles.flex}

@@ -4,6 +4,8 @@ export interface Env {
   DB: D1Database;
   VECTORIZE: VectorizeIndex;
   AI: Ai;
+  EMAIL?: SendEmail;
+  EMAIL_FROM?: string;
   DOCS_BUCKET?: R2Bucket;
   STORAGE_PROVIDER: string; // 'tigris' | 'r2'
   TIGRIS_ENDPOINT: string;

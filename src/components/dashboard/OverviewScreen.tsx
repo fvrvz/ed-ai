@@ -93,7 +93,7 @@ export const OverviewScreen: React.FC = () => {
   ];
 
   return (
-    <ScreenContainer>
+    <ScreenContainer safeBottom={false}>
       <View style={styles.headerRow}>
         <View style={{ flex: 1 }}>
           <Text style={[styles.eyebrow, { color: theme.textMuted }]}>
