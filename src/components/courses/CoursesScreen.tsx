@@ -6,6 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@contexts/AuthContext';
 import { api } from '@lib/api-client';
 import { EditorialCard, ScreenContainer, SectionHeading, StatusBadge } from '@ui/Primitives';
+import { triggerLayoutTransition } from '@ui/Motion';
 import { NativeActionButton } from '@ui/NativeControls';
 import { ListSkeleton } from '@ui/Skeleton';
 import { CourseFormCard } from '@components/courses/CourseFormCard';
@@ -56,7 +57,10 @@ export const CoursesScreen: React.FC = () => {
               <NativeActionButton
                 title={showCreate ? 'Close' : '+ New'}
                 variant="secondary"
-                onPress={() => setShowCreate((prev) => !prev)}
+                onPress={() => {
+                  triggerLayoutTransition();
+                  setShowCreate((prev) => !prev);
+                }}
               />
             </View>
           ) : null}

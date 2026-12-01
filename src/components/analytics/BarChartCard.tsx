@@ -1,6 +1,7 @@
-import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { EditorialCard } from '@ui/Primitives';
+import { triggerLayoutTransition } from '@ui/Motion';
 import { RADII, SPACING, useTheme } from '@theme/tokens';
 
 export interface BarDatum {
@@ -9,6 +10,7 @@ export interface BarDatum {
   maxValue?: number;
   color: string;
   suffix?: string;
+  detail?: string;
 }
 
 export function BarChartCard({
@@ -21,6 +23,7 @@ export function BarChartCard({
   data: BarDatum[];
 }) {
   const theme = useTheme();
+  const [selectedLabel, setSelectedLabel] = useState<string | null>(null);
   const maxVal = Math.max(1, ...data.map((d) => d.maxValue ?? d.value));
 
   return (
@@ -32,14 +35,31 @@ export function BarChartCard({
 
       <View style={styles.bars}>
         {data.map((item) => {
-          const pct = Math.min(100, Math.round((item.value / (item.maxValue ?? maxVal)) * 100));
+          const denominator = item.maxValue ?? maxVal;
+          const pct = denominator > 0 ? Math.min(100, Math.round((item.value / denominator) * 100)) : 0;
+          const isSelected = selectedLabel === item.label;
+
           return (
-            <View key={item.label} style={styles.barRow}>
+            <Pressable
+              key={item.label}
+              onPress={() => {
+                triggerLayoutTransition();
+                setSelectedLabel((prev) => (prev === item.label ? null : item.label));
+              }}
+              style={[
+                styles.barRow,
+                isSelected && {
+                  backgroundColor: theme.bgElevated,
+                  borderRadius: RADII.md,
+                  padding: SPACING.sm,
+                },
+              ]}
+            >
               <View style={styles.labelRow}>
                 <Text style={[styles.barLabel, { color: theme.text }]} numberOfLines={1}>
                   {item.label}
                 </Text>
-                <Text style={[styles.barVal, { color: theme.textMuted }]}>
+                <Text style={[styles.barVal, { color: isSelected ? item.color : theme.textMuted }]}>
                   {item.value}
                   {item.suffix ?? ''}
                 </Text>
@@ -47,7 +67,12 @@ export function BarChartCard({
               <View style={[styles.track, { backgroundColor: theme.bgElevated }]}>
                 <View style={[styles.fill, { width: `${pct}%`, backgroundColor: item.color }]} />
               </View>
-            </View>
+              {isSelected ? (
+                <Text style={[styles.detailText, { color: theme.textMuted }]}>
+                  {item.detail || `${pct}% of ${denominator}${item.suffix ?? ''}`}
+                </Text>
+              ) : null}
+            </Pressable>
           );
         })}
       </View>
@@ -87,16 +112,20 @@ const styles = StyleSheet.create({
   },
   barVal: {
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
   track: {
-    height: 8,
+    height: 9,
     borderRadius: RADII.pill,
     overflow: 'hidden',
   },
   fill: {
     height: '100%',
     borderRadius: RADII.pill,
+  },
+  detailText: {
+    fontSize: 11,
+    marginTop: 2,
   },
 });
