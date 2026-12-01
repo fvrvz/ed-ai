@@ -3,12 +3,12 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
-import { useAuth } from '../../contexts/AuthContext';
-import { api } from '../../lib/api-client';
-import { EditorialCard, ScreenContainer, SectionHeading, StatusBadge } from '../ui/Primitives';
-import { NativeActionButton } from '../ui/NativeControls';
-import { CourseFormCard } from './CourseFormCard';
-import { RADII, SPACING, useTheme } from '../../theme/tokens';
+import { useAuth } from '@contexts/AuthContext';
+import { api } from '@lib/api-client';
+import { EditorialCard, ScreenContainer, SectionHeading, StatusBadge } from '@ui/Primitives';
+import { NativeActionButton } from '@ui/NativeControls';
+import { CourseFormCard } from '@components/courses/CourseFormCard';
+import { RADII, SPACING, useTheme } from '@theme/tokens';
 
 export const CoursesScreen: React.FC = () => {
   const { isAdmin, isTeacher, isSuperAdmin } = useAuth();

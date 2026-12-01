@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useAuth } from '../contexts/AuthContext';
-import { AppButton, AppInput, EditorialCard, ScreenContainer, StatusBadge } from '../components/ui/Primitives';
-import { RADII, SPACING, useTheme } from '../theme/tokens';
+import { useAuth } from '@contexts/AuthContext';
+import { AppButton, AppInput, EditorialCard, ScreenContainer, StatusBadge } from '@ui/Primitives';
+import { RADII, SPACING, useTheme } from '@theme/tokens';
 
 export default function LoginScreen() {
   const { login } = useAuth();
@@ -77,28 +77,31 @@ const styles = StyleSheet.create({
   hero: {
     alignItems: 'center',
     gap: SPACING.sm,
-    marginTop: SPACING.lg,
-    marginBottom: SPACING.md,
+    marginTop: SPACING.xxl,
+    marginBottom: SPACING.sm,
   },
   logo: {
-    width: 72,
-    height: 72,
-    borderRadius: RADII.lg,
+    width: 68,
+    height: 68,
+    borderRadius: RADII.xl,
     marginBottom: SPACING.xs,
   },
   title: {
-    fontSize: 26,
+    fontSize: 28,
     fontWeight: '700',
-    letterSpacing: -0.5,
+    letterSpacing: -0.6,
     textAlign: 'center',
   },
   subtitle: {
     fontSize: 14,
     textAlign: 'center',
     lineHeight: 20,
-    paddingHorizontal: SPACING.md,
+    maxWidth: 320,
   },
   card: {
     gap: SPACING.md,
+    width: '100%',
+    maxWidth: 420,
+    alignSelf: 'center',
   },
 });

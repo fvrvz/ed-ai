@@ -1,4 +1,4 @@
-import { Base } from "./base";
+import { Base } from "@app-types/base";
 
 export interface ChatMessage extends Omit<Base, "updated_at"> {
   sender_type: "user" | "assistant";

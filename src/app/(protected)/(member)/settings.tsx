@@ -1,6 +1,6 @@
 import React from 'react';
-import { ScreenContainer, SectionHeading } from '../../../components/ui/Primitives';
-import { ProfileAppearanceSection } from '../../../components/settings/ProfileAppearanceSection';
+import { ScreenContainer, SectionHeading } from '@ui/Primitives';
+import { ProfileAppearanceSection } from '@components/settings/ProfileAppearanceSection';
 
 export default function MemberSettingsScreen() {
   return (

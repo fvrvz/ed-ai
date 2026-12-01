@@ -1,14 +1,14 @@
 import React, { useState } from 'react';
 import { Alert, StyleSheet, Text } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useAuth } from '../../contexts/AuthContext';
-import { api, type LeaveItem } from '../../lib/api-client';
-import { EditorialCard, ScreenContainer, SectionHeading } from '../ui/Primitives';
-import { NativeSegmentedTabs } from '../ui/NativeControls';
-import { AttendanceRow } from './AttendanceRow';
-import { LeaveFormCard } from './LeaveFormCard';
-import { LeaveRequestCard } from './LeaveRequestCard';
-import { SPACING, useTheme } from '../../theme/tokens';
+import { useAuth } from '@contexts/AuthContext';
+import { api, type LeaveItem } from '@lib/api-client';
+import { EditorialCard, ScreenContainer, SectionHeading } from '@ui/Primitives';
+import { NativeSegmentedTabs } from '@ui/NativeControls';
+import { AttendanceRow } from '@components/campus/AttendanceRow';
+import { LeaveFormCard } from '@components/campus/LeaveFormCard';
+import { LeaveRequestCard } from '@components/campus/LeaveRequestCard';
+import { SPACING, useTheme } from '@theme/tokens';
 
 type CampusTab = 'leaves' | 'attendance';
 

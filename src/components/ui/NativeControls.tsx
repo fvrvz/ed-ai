@@ -1,13 +1,14 @@
 import React from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
-import { RADII, SPACING, useTheme } from '../../theme/tokens';
+import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { RADII, SPACING, useTheme } from '@theme/tokens';
+import { AppButton } from '@ui/Primitives';
 import {
   THEME_OPTIONS,
   type NativeActionButtonProps,
   type NativeSegmentedTabsProps,
   type NativeSwitchProps,
   type NativeThemeSelectorProps,
-} from './NativeControls.types';
+} from '@ui/NativeControls.types';
 
 export type {
   NativeActionButtonProps,
@@ -24,44 +25,15 @@ export function NativeActionButton({
   loading = false,
   style,
 }: NativeActionButtonProps) {
-  const theme = useTheme();
-  const isDisabled = disabled || loading;
-
-  const bg =
-    variant === 'primary'
-      ? theme.sage
-      : variant === 'danger'
-        ? theme.danger
-        : variant === 'secondary'
-          ? theme.bgElevated
-          : 'transparent';
-
-  const fg =
-    variant === 'primary' || variant === 'danger'
-      ? theme.onAccent
-      : variant === 'secondary'
-        ? theme.text
-        : theme.sage;
-
-  const borderColor = variant === 'secondary' ? theme.border : 'transparent';
-
   return (
-    <Pressable
-      onPress={isDisabled ? undefined : onPress}
-      disabled={isDisabled}
-      style={({ pressed }) => [
-        styles.button,
-        {
-          backgroundColor: bg,
-          borderColor,
-          opacity: isDisabled ? 0.5 : pressed ? 0.86 : 1,
-        },
-        style,
-      ]}
-    >
-      {loading ? <ActivityIndicator size="small" color={fg} /> : null}
-      <Text style={[styles.buttonText, { color: fg }]}>{title}</Text>
-    </Pressable>
+    <AppButton
+      label={title}
+      onPress={onPress}
+      variant={variant}
+      disabled={disabled}
+      loading={loading}
+      style={style as never}
+    />
   );
 }
 

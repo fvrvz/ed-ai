@@ -2,18 +2,18 @@ import React, { useEffect, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
-import { useAuth } from '../../../contexts/AuthContext';
-import { api, type UserRole } from '../../../lib/api-client';
+import { useAuth } from '@contexts/AuthContext';
+import { api, type UserRole } from '@lib/api-client';
 import {
   AppInput,
   EditorialCard,
   ScreenContainer,
   SectionHeading,
   StatusBadge,
-} from '../../../components/ui/Primitives';
-import { NativeActionButton, NativeSwitch } from '../../../components/ui/NativeControls';
-import { ProfileAppearanceSection } from '../../../components/settings/ProfileAppearanceSection';
-import { RADII, SPACING, useTheme } from '../../../theme/tokens';
+} from '@ui/Primitives';
+import { NativeActionButton, NativeSwitch } from '@ui/NativeControls';
+import { ProfileAppearanceSection } from '@components/settings/ProfileAppearanceSection';
+import { RADII, SPACING, useTheme } from '@theme/tokens';
 
 export default function AdminSettingsScreen() {
   const { isAdmin, isSuperAdmin } = useAuth();

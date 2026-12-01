@@ -1,11 +1,11 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useAuth } from '../../contexts/AuthContext';
-import { EditorialCard, StatusBadge } from '../ui/Primitives';
-import { NativeActionButton } from '../ui/NativeControls';
-import { ThemeSelectorCard } from '../ui/ThemeSelectorCard';
-import { RADII, SPACING, useTheme } from '../../theme/tokens';
+import { useAuth } from '@contexts/AuthContext';
+import { EditorialCard, StatusBadge } from '@ui/Primitives';
+import { NativeActionButton } from '@ui/NativeControls';
+import { ThemeSelectorCard } from '@ui/ThemeSelectorCard';
+import { RADII, SPACING, useTheme } from '@theme/tokens';
 
 export function ProfileAppearanceSection() {
   const { user, logout } = useAuth();

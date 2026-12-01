@@ -1,21 +1,21 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import {
-  Button as ComposeButton,
   Host as ComposeHost,
   SegmentedButton,
   SingleChoiceSegmentedButtonRow,
   Switch as ComposeSwitch,
   Text as ComposeText,
 } from '@expo/ui/jetpack-compose';
-import { RADII, SPACING, useTheme } from '../../theme/tokens';
+import { RADII, SPACING, useTheme } from '@theme/tokens';
+import { AppButton } from '@ui/Primitives';
 import {
   THEME_OPTIONS,
   type NativeActionButtonProps,
   type NativeSegmentedTabsProps,
   type NativeSwitchProps,
   type NativeThemeSelectorProps,
-} from './NativeControls.types';
+} from '@ui/NativeControls.types';
 
 export type {
   NativeActionButtonProps,
@@ -32,40 +32,15 @@ export function NativeActionButton({
   loading = false,
   style,
 }: NativeActionButtonProps) {
-  const theme = useTheme();
-  const isDisabled = disabled || loading;
-
-  const containerColor =
-    variant === 'primary'
-      ? theme.sage
-      : variant === 'danger'
-        ? theme.danger
-        : variant === 'secondary'
-          ? theme.bgElevated
-          : 'transparent';
-
-  const contentColor =
-    variant === 'primary' || variant === 'danger'
-      ? theme.onAccent
-      : variant === 'secondary'
-        ? theme.text
-        : theme.sage;
-
   return (
-    <View style={[styles.buttonWrap, style]}>
-      <ComposeHost matchContents colorScheme={theme.mode}>
-        <ComposeButton
-          onClick={isDisabled ? undefined : onPress}
-          enabled={!isDisabled}
-          colors={{
-            containerColor,
-            contentColor,
-          }}
-        >
-          <ComposeText>{loading ? 'Working…' : title}</ComposeText>
-        </ComposeButton>
-      </ComposeHost>
-    </View>
+    <AppButton
+      label={title}
+      onPress={onPress}
+      variant={variant}
+      disabled={disabled}
+      loading={loading}
+      style={style as never}
+    />
   );
 }
 

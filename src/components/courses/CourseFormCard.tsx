@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { Alert, StyleSheet, Text } from 'react-native';
-import { AppInput, EditorialCard } from '../ui/Primitives';
-import { NativeActionButton, NativeSwitch } from '../ui/NativeControls';
-import { SPACING, useTheme } from '../../theme/tokens';
+import { AppInput, EditorialCard } from '@ui/Primitives';
+import { NativeActionButton, NativeSwitch } from '@ui/NativeControls';
+import { SPACING, useTheme } from '@theme/tokens';
 
 interface CourseFormCardProps {
   onCreate: (payload: { title: string; description?: string; socraticMode?: boolean }) => Promise<void>;

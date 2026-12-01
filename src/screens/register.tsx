@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useAuth } from '../contexts/AuthContext';
-import { AppButton, AppInput, EditorialCard, ScreenContainer, StatusBadge } from '../components/ui/Primitives';
-import { RADII, SPACING, useTheme } from '../theme/tokens';
+import { useAuth } from '@contexts/AuthContext';
+import { AppButton, AppInput, EditorialCard, ScreenContainer, StatusBadge } from '@ui/Primitives';
+import { RADII, SPACING, useTheme } from '@theme/tokens';
 
 export default function RegisterScreen() {
   const { register } = useAuth();

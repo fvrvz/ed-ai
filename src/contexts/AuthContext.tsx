@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { api, AuthUser, getStoredToken, setStoredToken, UserRole } from '../lib/api-client';
+import { api, AuthUser, getStoredToken, setStoredToken, UserRole } from '@lib/api-client';
 
 interface AuthContextValue {
   user: AuthUser | null;

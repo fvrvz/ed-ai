@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import { cardShadow, RADII, SPACING, TYPOGRAPHY, useTheme } from '../../theme/tokens';
+import { cardShadow, RADII, SPACING, TYPOGRAPHY, useTheme } from '@theme/tokens';
 
 export const ScreenContainer: React.FC<{
   children: React.ReactNode;
@@ -60,15 +60,15 @@ export const EditorialCard: React.FC<{
   onPress?: () => void;
 }> = ({ children, style, onPress }) => {
   const theme = useTheme();
-  const baseStyle: ViewStyle = {
-    backgroundColor: theme.card,
-    borderColor: theme.border,
-    borderWidth: 1,
-    borderRadius: RADII.lg,
-    padding: SPACING.lg,
-    ...cardShadow(theme.mode),
-    ...style,
-  };
+  const baseStyle = [
+    styles.card,
+    {
+      backgroundColor: theme.card,
+      borderColor: theme.border,
+    },
+    cardShadow(theme.mode),
+    style,
+  ];
 
   if (onPress) {
     return (
@@ -77,8 +77,10 @@ export const EditorialCard: React.FC<{
           if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
           onPress();
         }}
-        android_ripple={{ color: theme.sageSoft }}
-        style={({ pressed }) => [baseStyle, pressed && { opacity: 0.92 }]}
+        style={({ pressed }) => [
+          ...baseStyle,
+          pressed && { opacity: 0.92, transform: [{ scale: 0.985 }] },
+        ]}
       >
         {children}
       </Pressable>
@@ -89,65 +91,85 @@ export const EditorialCard: React.FC<{
 
 export const AppButton: React.FC<{
   label: string;
-  onPress: () => void;
-  variant?: 'primary' | 'terracotta' | 'secondary' | 'ghost';
+  onPress?: () => void;
+  variant?: 'primary' | 'terracotta' | 'secondary' | 'ghost' | 'danger';
   loading?: boolean;
   disabled?: boolean;
   style?: ViewStyle;
-}> = ({ label, onPress, variant = 'primary', loading = false, disabled = false, style }) => {
+}> = ({ label, onPress, variant = 'primary', loading, disabled, style }) => {
   const theme = useTheme();
-  const bg =
-    variant === 'primary'
-      ? theme.sage
-      : variant === 'terracotta'
-        ? theme.terracotta
-        : variant === 'secondary'
-          ? theme.bgElevated
-          : 'transparent';
-  const textColor =
-    variant === 'primary' || variant === 'terracotta' ? theme.onAccent : theme.text;
-  const borderColor = variant === 'secondary' ? theme.borderStrong : 'transparent';
+  const isDisabled = disabled || loading;
+
+  const bgMap = {
+    primary: theme.sage,
+    terracotta: theme.terracotta,
+    danger: theme.danger,
+    secondary: theme.bgElevated,
+    ghost: 'transparent',
+  } as const;
+
+  const textMap = {
+    primary: theme.onAccent,
+    terracotta: theme.onAccent,
+    danger: theme.onAccent,
+    secondary: theme.text,
+    ghost: theme.sage,
+  } as const;
 
   return (
     <Pressable
-      disabled={disabled || loading}
+      disabled={isDisabled}
       onPress={() => {
         if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-        onPress();
+        onPress?.();
       }}
-      android_ripple={{ color: 'rgba(255,255,255,0.2)' }}
       style={({ pressed }) => [
         styles.button,
-        { backgroundColor: bg, borderColor, borderWidth: variant === 'secondary' ? 1 : 0 },
-        (disabled || loading) && { opacity: 0.55 },
-        pressed && { opacity: 0.88 },
+        {
+          backgroundColor: bgMap[variant],
+          borderColor: variant === 'secondary' ? theme.borderStrong : 'transparent',
+          borderWidth: variant === 'secondary' ? 1 : 0,
+          opacity: isDisabled ? 0.5 : pressed ? 0.88 : 1,
+          transform: pressed && !isDisabled ? [{ scale: 0.985 }] : undefined,
+        },
         style,
       ]}
     >
-      {loading ? (
-        <ActivityIndicator size="small" color={textColor} />
-      ) : (
-        <Text style={[styles.buttonText, { color: textColor }]}>{label}</Text>
-      )}
+      {loading ? <ActivityIndicator size="small" color={textMap[variant]} /> : null}
+      <Text style={[styles.buttonText, { color: textMap[variant] }]}>{label}</Text>
     </Pressable>
   );
 };
 
 export const AppInput: React.FC<
-  TextInputProps & { label?: string; error?: string | null }
-> = ({ label, error, style, ...rest }) => {
+  TextInputProps & {
+    label?: string;
+    error?: string | null;
+  }
+> = ({ label, error, style, onFocus, onBlur, ...rest }) => {
   const theme = useTheme();
+  const [focused, setFocused] = useState(false);
+
   return (
-    <View style={styles.inputGroup}>
+    <View style={styles.inputWrap}>
       {label ? <Text style={[styles.inputLabel, { color: theme.textMuted }]}>{label}</Text> : null}
       <TextInput
         placeholderTextColor={theme.textSubtle}
+        onFocus={(e) => {
+          setFocused(true);
+          onFocus?.(e);
+        }}
+        onBlur={(e) => {
+          setFocused(false);
+          onBlur?.(e);
+        }}
         style={[
           styles.input,
           {
             backgroundColor: theme.inputBg,
-            borderColor: error ? theme.danger : theme.borderStrong,
             color: theme.text,
+            borderColor: error ? theme.danger : focused ? theme.sage : theme.borderStrong,
+            borderWidth: focused || error ? 1.5 : 1,
           },
           style,
         ]}
@@ -160,29 +182,20 @@ export const AppInput: React.FC<
 
 export const StatusBadge: React.FC<{
   label: string;
-  tone?: 'sage' | 'terracotta' | 'amber' | 'neutral';
+  tone?: 'sage' | 'terracotta' | 'amber' | 'danger' | 'neutral';
 }> = ({ label, tone = 'neutral' }) => {
   const theme = useTheme();
-  const bg =
-    tone === 'sage'
-      ? theme.sageSoft
-      : tone === 'terracotta'
-        ? theme.terracottaSoft
-        : tone === 'amber'
-          ? theme.amberSoft
-          : theme.bgElevated;
-  const color =
-    tone === 'sage'
-      ? theme.sage
-      : tone === 'terracotta'
-        ? theme.terracotta
-        : tone === 'amber'
-          ? theme.amber
-          : theme.textMuted;
+  const map = {
+    sage: { bg: theme.sageSoft, fg: theme.sage },
+    terracotta: { bg: theme.terracottaSoft, fg: theme.terracotta },
+    amber: { bg: theme.amberSoft, fg: theme.amber },
+    danger: { bg: theme.dangerSoft, fg: theme.danger },
+    neutral: { bg: theme.bgElevated, fg: theme.textMuted },
+  } as const;
 
   return (
-    <View style={[styles.badge, { backgroundColor: bg }]}>
-      <Text style={[styles.badgeText, { color, fontFamily: TYPOGRAPHY.mono }]}>{label}</Text>
+    <View style={[styles.badge, { backgroundColor: map[tone].bg }]}>
+      <Text style={[styles.badgeText, { color: map[tone].fg }]}>{label}</Text>
     </View>
   );
 };
@@ -196,16 +209,10 @@ export const SectionHeading: React.FC<{ eyebrow?: string; title: string; subtitl
   return (
     <View style={styles.headingWrap}>
       {eyebrow ? (
-        <Text style={[styles.eyebrow, { color: theme.sage, fontFamily: TYPOGRAPHY.mono }]}>
-          {eyebrow}
-        </Text>
+        <Text style={[styles.eyebrow, { color: theme.sage, fontFamily: TYPOGRAPHY.mono }]}>{eyebrow}</Text>
       ) : null}
-      <Text style={[styles.title, { color: theme.text, fontFamily: TYPOGRAPHY.serif }]}>
-        {title}
-      </Text>
-      {subtitle ? (
-        <Text style={[styles.subtitle, { color: theme.textMuted }]}>{subtitle}</Text>
-      ) : null}
+      <Text style={[styles.h1, { color: theme.text }]}>{title}</Text>
+      {subtitle ? <Text style={[styles.subtitle, { color: theme.textMuted }]}>{subtitle}</Text> : null}
     </View>
   );
 };
@@ -213,35 +220,47 @@ export const SectionHeading: React.FC<{ eyebrow?: string; title: string; subtitl
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   scrollContent: {
-    padding: SPACING.lg,
-    paddingBottom: SPACING.xxl * 2,
-    gap: SPACING.md,
+    paddingHorizontal: SPACING.xl,
+    paddingTop: SPACING.lg,
+    paddingBottom: SPACING.xxl + 16,
+    gap: SPACING.lg,
+  },
+  card: {
+    borderRadius: RADII.xl,
+    borderWidth: 1,
+    padding: SPACING.lg + 2,
   },
   button: {
-    minHeight: 48,
-    borderRadius: RADII.md,
+    width: '100%',
+    minHeight: 50,
+    borderRadius: RADII.lg - 2,
     paddingHorizontal: SPACING.lg,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: SPACING.sm,
   },
   buttonText: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '600',
+    letterSpacing: 0.1,
   },
-  inputGroup: {
+  inputWrap: {
+    width: '100%',
     gap: 6,
   },
   inputLabel: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '600',
+    letterSpacing: 0.2,
   },
   input: {
+    width: '100%',
     minHeight: 48,
-    borderWidth: 1,
     borderRadius: RADII.md,
     paddingHorizontal: 14,
-    paddingVertical: 10,
-    fontSize: 16,
+    paddingVertical: 12,
+    fontSize: 15,
   },
   errorText: {
     fontSize: 12,
@@ -256,20 +275,21 @@ const styles = StyleSheet.create({
   badgeText: {
     fontSize: 11,
     fontWeight: '600',
+    letterSpacing: 0.2,
   },
   headingWrap: {
     gap: 4,
-    marginBottom: SPACING.sm,
   },
   eyebrow: {
     fontSize: 11,
     fontWeight: '700',
     textTransform: 'uppercase',
-    letterSpacing: 0.8,
+    letterSpacing: 1.1,
   },
-  title: {
+  h1: {
     fontSize: 28,
-    lineHeight: 34,
+    fontWeight: '700',
+    letterSpacing: -0.6,
   },
   subtitle: {
     fontSize: 14,

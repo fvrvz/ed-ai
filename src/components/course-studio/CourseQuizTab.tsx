@@ -1,10 +1,10 @@
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import type { QuizItem, QuizQuestion } from '../../lib/api-client';
-import { AppInput, EditorialCard } from '../ui/Primitives';
-import { NativeActionButton } from '../ui/NativeControls';
-import { ProgressBar } from '../ui/ProgressBar';
-import { RADII, SPACING, useTheme } from '../../theme/tokens';
+import type { QuizItem, QuizQuestion } from '@lib/api-client';
+import { AppInput, EditorialCard } from '@ui/Primitives';
+import { NativeActionButton } from '@ui/NativeControls';
+import { ProgressBar } from '@ui/ProgressBar';
+import { RADII, SPACING, useTheme } from '@theme/tokens';
 
 interface CourseQuizTabProps {
   isStaff: boolean;

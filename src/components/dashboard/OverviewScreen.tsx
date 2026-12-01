@@ -3,11 +3,11 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
-import { useAuth } from '../../contexts/AuthContext';
-import { api } from '../../lib/api-client';
-import { EditorialCard, ScreenContainer, SectionHeading, StatusBadge } from '../ui/Primitives';
-import { MetricTile } from './MetricTile';
-import { RADII, SPACING, useTheme } from '../../theme/tokens';
+import { useAuth } from '@contexts/AuthContext';
+import { api } from '@lib/api-client';
+import { EditorialCard, ScreenContainer, SectionHeading, StatusBadge } from '@ui/Primitives';
+import { MetricTile } from '@components/dashboard/MetricTile';
+import { RADII, SPACING, useTheme } from '@theme/tokens';
 
 export const OverviewScreen: React.FC = () => {
   const { user, isAdmin, isTeacher, isSuperAdmin } = useAuth();
@@ -107,7 +107,7 @@ const styles = StyleSheet.create({
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: SPACING.sm,
+    gap: SPACING.md,
   },
   sectionLabel: {
     fontSize: 12,

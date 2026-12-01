@@ -1,8 +1,8 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import type { AttendanceRecord } from '../../lib/api-client';
-import { EditorialCard, StatusBadge } from '../ui/Primitives';
-import { SPACING, TYPOGRAPHY, useTheme } from '../../theme/tokens';
+import type { AttendanceRecord } from '@lib/api-client';
+import { EditorialCard, StatusBadge } from '@ui/Primitives';
+import { SPACING, TYPOGRAPHY, useTheme } from '@theme/tokens';
 
 export function AttendanceRow({ record }: { record: AttendanceRecord }) {
   const theme = useTheme();

@@ -1,9 +1,9 @@
 import React from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import type { IssueItem } from '../../lib/api-client';
-import { AppInput, EditorialCard, StatusBadge } from '../ui/Primitives';
-import { NativeActionButton } from '../ui/NativeControls';
-import { RADII, SPACING, useTheme } from '../../theme/tokens';
+import type { IssueItem } from '@lib/api-client';
+import { AppInput, EditorialCard, StatusBadge } from '@ui/Primitives';
+import { NativeActionButton } from '@ui/NativeControls';
+import { RADII, SPACING, useTheme } from '@theme/tokens';
 
 interface CourseIssuesTabProps {
   isStaff: boolean;

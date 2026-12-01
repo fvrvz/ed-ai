@@ -1,5 +1,5 @@
 import type { StyleProp, ViewStyle } from 'react-native';
-import type { ThemePreference } from '../../contexts/ThemeContext';
+import type { ThemePreference } from '@contexts/ThemeContext';
 
 export interface NativeActionButtonProps {
   title: string;

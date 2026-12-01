@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { RADII, SPACING, useTheme } from '../../theme/tokens';
+import { RADII, SPACING, useTheme } from '@theme/tokens';
 
 interface ProgressBarProps {
   progress: number;
