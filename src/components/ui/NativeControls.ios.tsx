@@ -6,7 +6,7 @@ import {
   Text as SwiftText,
   Toggle as SwiftToggle,
 } from '@expo/ui/swift-ui';
-import { disabled as disabledMod, pickerStyle, tag, tint } from '@expo/ui/swift-ui/modifiers';
+import { disabled as disabledMod, frame, pickerStyle, tag, tint } from '@expo/ui/swift-ui/modifiers';
 import type { ThemePreference } from '@contexts/ThemeContext';
 import { RADII, SPACING, useTheme } from '@theme/tokens';
 import { AppButton } from '@ui/Primitives';
@@ -93,7 +93,7 @@ export function NativeSegmentedTabs<T extends string>({
   const theme = useTheme();
 
   return (
-    <SwiftHost matchContents colorScheme={theme.mode} style={styles.fullWidth}>
+    <SwiftHost matchContents={{ vertical: true }} colorScheme={theme.mode} style={styles.fullWidth}>
       <SwiftPicker<T>
         label={label}
         selection={value}
@@ -102,7 +102,7 @@ export function NativeSegmentedTabs<T extends string>({
             onChange(next);
           }
         }}
-        modifiers={[pickerStyle('segmented'), tint(theme.sage)]}
+        modifiers={[pickerStyle('segmented'), tint(theme.sage), frame({ maxWidth: Infinity })]}
       >
         {options.map((opt) => (
           <SwiftText key={opt.value} modifiers={[tag(opt.value)]}>

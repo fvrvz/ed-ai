@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
-import { Alert, StyleSheet, Text } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@contexts/AuthContext';
+import { useToast } from '@contexts/ToastContext';
 import { api, type LeaveItem } from '@lib/api-client';
 import { EditorialCard, ScreenContainer, SectionHeading } from '@ui/Primitives';
 import { NativeSegmentedTabs } from '@ui/NativeControls';
+import { ListSkeleton } from '@ui/Skeleton';
+import { UserMenuButton } from '@components/navigation/UserMenuButton';
 import { AttendanceRow } from '@components/campus/AttendanceRow';
 import { LeaveFormCard } from '@components/campus/LeaveFormCard';
 import { LeaveRequestCard } from '@components/campus/LeaveRequestCard';
@@ -19,6 +22,7 @@ const CAMPUS_TABS: ReadonlyArray<{ value: CampusTab; label: string }> = [
 
 export const CampusScreen: React.FC = () => {
   const { isAdmin, isTeacher, isSuperAdmin } = useAuth();
+  const { showToast } = useToast();
   const theme = useTheme();
   const queryClient = useQueryClient();
   const isStaff = isAdmin || isTeacher || isSuperAdmin;
@@ -41,6 +45,7 @@ export const CampusScreen: React.FC = () => {
     reason: string;
   }) => {
     await api.applyLeave(payload);
+    showToast({ type: 'success', title: 'Leave request submitted' });
     queryClient.invalidateQueries({ queryKey: ['leaves'] });
     queryClient.invalidateQueries({ queryKey: ['reports-overview'] });
   };
@@ -48,9 +53,17 @@ export const CampusScreen: React.FC = () => {
   const handleReviewLeave = async (item: LeaveItem, status: 'approved' | 'rejected') => {
     try {
       await api.reviewLeave(item.id, status);
+      showToast({
+        type: 'success',
+        title: status === 'approved' ? 'Leave approved' : 'Leave rejected',
+      });
       queryClient.invalidateQueries({ queryKey: ['leaves'] });
     } catch (err) {
-      Alert.alert('Error', err instanceof Error ? err.message : 'Failed to update leave');
+      showToast({
+        type: 'error',
+        title: 'Update failed',
+        message: err instanceof Error ? err.message : 'Failed to update leave',
+      });
     }
   };
 
@@ -59,14 +72,19 @@ export const CampusScreen: React.FC = () => {
 
   return (
     <ScreenContainer keyboardAware>
-      <SectionHeading
-        title="Campus"
-        subtitle={
-          isStaff
-            ? 'Review leave applications and attendance logs.'
-            : 'Submit leave requests and track attendance.'
-        }
-      />
+      <View style={styles.headerRow}>
+        <View style={{ flex: 1 }}>
+          <SectionHeading
+            title="Campus"
+            subtitle={
+              isStaff
+                ? 'Review leave applications and attendance logs.'
+                : 'Submit leave requests and track attendance.'
+            }
+          />
+        </View>
+        <UserMenuButton />
+      </View>
 
       <NativeSegmentedTabs
         label="Campus Section"
@@ -78,7 +96,9 @@ export const CampusScreen: React.FC = () => {
       {section === 'leaves' ? (
         <>
           {!isStaff ? <LeaveFormCard onSubmitLeave={handleSubmitLeave} /> : null}
-          {leaves.length === 0 ? (
+          {leavesQuery.isLoading ? (
+            <ListSkeleton rows={3} />
+          ) : leaves.length === 0 ? (
             <EditorialCard>
               <Text style={[styles.empty, { color: theme.textMuted }]}>
                 No leave requests found.
@@ -99,7 +119,9 @@ export const CampusScreen: React.FC = () => {
         </>
       ) : (
         <>
-          {records.length === 0 ? (
+          {attendanceQuery.isLoading ? (
+            <ListSkeleton rows={4} />
+          ) : records.length === 0 ? (
             <EditorialCard>
               <Text style={[styles.empty, { color: theme.textMuted }]}>
                 No attendance records yet.
@@ -119,6 +141,12 @@ export const CampusScreen: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
   empty: {
     fontSize: 13,
     textAlign: 'center',

@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { Alert, Pressable, Share, StyleSheet, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@contexts/AuthContext';
+import { useToast } from '@contexts/ToastContext';
 import { api, type UserRole } from '@lib/api-client';
 import {
   AppInput,
@@ -12,13 +12,15 @@ import {
   StatusBadge,
 } from '@ui/Primitives';
 import { NativeActionButton } from '@ui/NativeControls';
+import { ScreenHeader } from '@ui/ScreenHeader';
+import { ListSkeleton } from '@ui/Skeleton';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@theme/tokens';
 
 export default function PeopleDirectoryScreen() {
   const { isAdmin, isSuperAdmin } = useAuth();
+  const { showToast } = useToast();
   const canManageInstitution = isAdmin || isSuperAdmin;
   const theme = useTheme();
-  const router = useRouter();
   const queryClient = useQueryClient();
 
   const [newEmail, setNewEmail] = useState('');
@@ -39,7 +41,7 @@ export default function PeopleDirectoryScreen() {
 
   const handleOnboardUser = async () => {
     if (!newEmail.trim() || !newFirst.trim()) {
-      Alert.alert('Missing Details', 'First name and email are required.');
+      showToast({ type: 'error', title: 'Missing details', message: 'First name and email are required.' });
       return;
     }
     setAddingUser(true);
@@ -59,9 +61,14 @@ export default function PeopleDirectoryScreen() {
       setNewEmail('');
       setNewFirst('');
       setNewLast('');
+      showToast({ type: 'success', title: 'Member added', message: 'One-time credentials generated.' });
       queryClient.invalidateQueries({ queryKey: ['users'] });
     } catch (err) {
-      Alert.alert('Error', err instanceof Error ? err.message : 'Failed to add member');
+      showToast({
+        type: 'error',
+        title: 'Onboarding failed',
+        message: err instanceof Error ? err.message : 'Failed to add member',
+      });
     } finally {
       setAddingUser(false);
     }
@@ -79,21 +86,14 @@ export default function PeopleDirectoryScreen() {
 
   return (
     <ScreenContainer keyboardAware>
-      <View style={styles.topBar}>
-        <Pressable onPress={() => router.back()} style={styles.backBtn} hitSlop={8}>
-          <Ionicons name="arrow-back" size={20} color={theme.text} />
-        </Pressable>
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.title, { color: theme.text }]}>
-            {canManageInstitution ? 'People & Onboarding' : 'Students'}
-          </Text>
-          <Text style={[styles.subtitle, { color: theme.textMuted }]}>
-            {canManageInstitution
-              ? 'Add faculty or students with unique one-time credentials.'
-              : 'Add students to your institution with unique one-time credentials.'}
-          </Text>
-        </View>
-      </View>
+      <ScreenHeader
+        title={canManageInstitution ? 'People & Onboarding' : 'Students'}
+        subtitle={
+          canManageInstitution
+            ? 'Add faculty or students with unique one-time credentials.'
+            : 'Add students with unique one-time credentials.'
+        }
+      />
 
       {createdCreds ? (
         <EditorialCard style={[styles.credsCard, { borderColor: theme.sage }]}>
@@ -173,30 +173,34 @@ export default function PeopleDirectoryScreen() {
         Directory ({users.length})
       </Text>
 
-      <EditorialCard style={styles.listCard}>
-        {users.map((u, idx) => (
-          <View
-            key={u.id}
-            style={[
-              styles.listRow,
-              idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border },
-            ]}
-          >
-            <View style={[styles.avatar, { backgroundColor: theme.sageSoft }]}>
-              <Text style={[styles.avatarText, { color: theme.sage }]}>
-                {(u.first_name?.[0] || 'U').toUpperCase()}
-              </Text>
+      {usersQuery.isLoading ? (
+        <ListSkeleton rows={4} />
+      ) : (
+        <EditorialCard style={styles.listCard}>
+          {users.map((u, idx) => (
+            <View
+              key={u.id}
+              style={[
+                styles.listRow,
+                idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border },
+              ]}
+            >
+              <View style={[styles.avatar, { backgroundColor: theme.sageSoft }]}>
+                <Text style={[styles.avatarText, { color: theme.sage }]}>
+                  {(u.first_name?.[0] || 'U').toUpperCase()}
+                </Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.memberName, { color: theme.text }]}>
+                  {u.first_name} {u.last_name}
+                </Text>
+                <Text style={[styles.memberEmail, { color: theme.textMuted }]}>{u.email}</Text>
+              </View>
+              <StatusBadge label={u.role} tone="sage" />
             </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.memberName, { color: theme.text }]}>
-                {u.first_name} {u.last_name}
-              </Text>
-              <Text style={[styles.memberEmail, { color: theme.textMuted }]}>{u.email}</Text>
-            </View>
-            <StatusBadge label={u.role} tone="sage" />
-          </View>
-        ))}
-      </EditorialCard>
+          ))}
+        </EditorialCard>
+      )}
     </ScreenContainer>
   );
 }

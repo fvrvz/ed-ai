@@ -88,7 +88,7 @@ export function NativeSegmentedTabs<T extends string>({
   const theme = useTheme();
 
   return (
-    <ComposeHost matchContents colorScheme={theme.mode} style={styles.fullWidth}>
+    <ComposeHost matchContents={{ vertical: true }} colorScheme={theme.mode} style={styles.fullWidth}>
       <SingleChoiceSegmentedButtonRow>
         {options.map((opt) => (
           <SegmentedButton

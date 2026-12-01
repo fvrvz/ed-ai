@@ -6,7 +6,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@contexts/AuthContext';
 import { api } from '@lib/api-client';
 import { EditorialCard, ScreenContainer } from '@ui/Primitives';
+import { MetricGridSkeleton } from '@ui/Skeleton';
 import { MetricTile } from '@components/dashboard/MetricTile';
+import { UserMenuButton } from '@components/navigation/UserMenuButton';
 import { RADII, SPACING, useTheme } from '@theme/tokens';
 
 export const OverviewScreen: React.FC = () => {
@@ -16,14 +18,13 @@ export const OverviewScreen: React.FC = () => {
   const isStaff = isAdmin || isTeacher || isSuperAdmin;
   const basePath = isStaff ? '/(protected)/(admin)' : '/(protected)/(member)';
 
-  const { data } = useQuery({
+  const { data, isLoading } = useQuery({
     queryKey: ['reports-overview'],
     queryFn: () => api.getReportsOverview(),
   });
 
   const ov = data?.overview;
   const attendance = ov?.attendancePercentage ?? 100;
-  const initials = (user?.firstName?.[0] || 'E').toUpperCase();
 
   const quickActions: Array<{
     title: string;
@@ -77,12 +78,7 @@ export const OverviewScreen: React.FC = () => {
             Hello, {user?.firstName || 'Scholar'}
           </Text>
         </View>
-        <Pressable
-          onPress={() => router.push(`${basePath}/settings` as never)}
-          style={[styles.avatar, { backgroundColor: theme.sageSoft, borderColor: theme.border }]}
-        >
-          <Text style={[styles.avatarText, { color: theme.sage }]}>{initials}</Text>
-        </Pressable>
+        <UserMenuButton />
       </View>
 
       <Pressable
@@ -109,36 +105,40 @@ export const OverviewScreen: React.FC = () => {
         </View>
       </Pressable>
 
-      <View style={styles.grid}>
-        <MetricTile
-          label="Attendance"
-          value={`${attendance}%`}
-          icon="calendar-outline"
-          tone="accent"
-          onPress={() => router.push(`${basePath}/campus` as never)}
-        />
-        <MetricTile
-          label="Active Courses"
-          value={ov?.totalCourses ?? 0}
-          icon="book-outline"
-          tone="teal"
-          onPress={() => router.push(`${basePath}/courses` as never)}
-        />
-        <MetricTile
-          label="Open Issues"
-          value={ov?.openIssues ?? 0}
-          icon="alert-circle-outline"
-          tone="amber"
-          onPress={() => router.push(`${basePath}/courses` as never)}
-        />
-        <MetricTile
-          label="Quiz Average"
-          value={`${ov?.quizAveragePercentage ?? 0}%`}
-          icon="trophy-outline"
-          tone="accent"
-          onPress={() => router.push(`${basePath}/courses` as never)}
-        />
-      </View>
+      {isLoading ? (
+        <MetricGridSkeleton />
+      ) : (
+        <View style={styles.grid}>
+          <MetricTile
+            label="Attendance"
+            value={`${attendance}%`}
+            icon="calendar-outline"
+            tone="accent"
+            onPress={() => router.push(`${basePath}/campus` as never)}
+          />
+          <MetricTile
+            label="Active Courses"
+            value={ov?.totalCourses ?? 0}
+            icon="book-outline"
+            tone="teal"
+            onPress={() => router.push(`${basePath}/courses` as never)}
+          />
+          <MetricTile
+            label="Open Issues"
+            value={ov?.openIssues ?? 0}
+            icon="alert-circle-outline"
+            tone="amber"
+            onPress={() => router.push(`${basePath}/courses` as never)}
+          />
+          <MetricTile
+            label="Quiz Average"
+            value={`${ov?.quizAveragePercentage ?? 0}%`}
+            icon="trophy-outline"
+            tone="accent"
+            onPress={() => router.push(`${basePath}/courses` as never)}
+          />
+        </View>
+      )}
 
       <Text style={[styles.sectionLabel, { color: theme.textMuted }]}>Workspace</Text>
 

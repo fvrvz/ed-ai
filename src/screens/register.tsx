@@ -3,6 +3,7 @@ import { Image, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '@contexts/AuthContext';
 import { AppButton, AppInput, EditorialCard, ScreenContainer, StatusBadge } from '@ui/Primitives';
+import { ScreenHeader } from '@ui/ScreenHeader';
 import { RADII, SPACING, useTheme } from '@theme/tokens';
 
 export default function RegisterScreen() {
@@ -46,6 +47,7 @@ export default function RegisterScreen() {
 
   return (
     <ScreenContainer keyboardAware>
+      <ScreenHeader title="Faculty Onboarding" subtitle="Join with your institution code" />
       <View style={styles.header}>
         <Image
           source={require('../../assets/expo.icon/Assets/default.png')}
