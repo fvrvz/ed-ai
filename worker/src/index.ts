@@ -53,14 +53,19 @@ app.post('/api/auth/register', async (c) => {
     clientId = client.id;
   }
 
-  // First user ever created without institutionCode becomes super_admin
+  // First user ever created without institutionCode becomes super_admin.
+  // Students and institutions are onboarded by admins/teachers, not self-registered.
   const userCount = await c.env.DB.prepare('SELECT COUNT(*) as cnt FROM users').first<{ cnt: number }>();
-  const role: UserRole =
-    (userCount?.cnt ?? 0) === 0
-      ? 'super_admin'
-      : body.role && ['student', 'teacher', 'parent'].includes(body.role)
-        ? body.role
-        : 'student';
+  const isBootstrap = (userCount?.cnt ?? 0) === 0;
+  if (!isBootstrap) {
+    if (!clientId) {
+      return c.json({ error: 'A valid institution code is required to join.' }, 400);
+    }
+    if (body.role !== 'teacher') {
+      return c.json({ error: 'Students receive login credentials from their teacher or institution.' }, 403);
+    }
+  }
+  const role: UserRole = isBootstrap ? 'super_admin' : 'teacher';
 
   const id = crypto.randomUUID();
   const passwordHash = await hashPassword(body.password);
@@ -91,7 +96,7 @@ app.post('/api/auth/login', async (c) => {
   }
 
   const row = await c.env.DB.prepare(
-    'SELECT id, client_id, email, password_hash, first_name, last_name, role, is_active FROM users WHERE email = ?',
+    'SELECT id, client_id, email, password_hash, first_name, last_name, role, is_active, must_reset_password FROM users WHERE email = ?',
   )
     .bind(body.email.toLowerCase().trim())
     .first<{
@@ -103,6 +108,7 @@ app.post('/api/auth/login', async (c) => {
       last_name: string;
       role: UserRole;
       is_active: number;
+      must_reset_password: number;
     }>();
 
   if (!row || !row.is_active) return c.json({ error: 'Invalid credentials' }, 401);
@@ -116,6 +122,7 @@ app.post('/api/auth/login', async (c) => {
     clientId: row.client_id,
     firstName: row.first_name,
     lastName: row.last_name,
+    mustResetPassword: Boolean(row.must_reset_password),
   };
   const token = await signJwt(authUser, c.env.JWT_SECRET);
   return c.json({ token, user: authUser });
@@ -139,7 +146,81 @@ app.use('/api/*', async (c, next) => {
   return next();
 });
 
-app.get('/api/auth/me', (c) => c.json({ user: c.get('user') }));
+app.get('/api/auth/me', async (c) => {
+  const jwtUser = c.get('user');
+  const row = await c.env.DB.prepare(
+    'SELECT id, client_id, email, first_name, last_name, role, must_reset_password FROM users WHERE id = ?',
+  )
+    .bind(jwtUser.id)
+    .first<{
+      id: string;
+      client_id: string | null;
+      email: string;
+      first_name: string;
+      last_name: string;
+      role: UserRole;
+      must_reset_password: number;
+    }>();
+  if (!row) return c.json({ error: 'User not found' }, 404);
+  return c.json({
+    user: {
+      id: row.id,
+      email: row.email,
+      role: row.role,
+      clientId: row.client_id,
+      firstName: row.first_name,
+      lastName: row.last_name,
+      mustResetPassword: Boolean(row.must_reset_password),
+    },
+  });
+});
+
+app.post('/api/auth/change-password', async (c) => {
+  const jwtUser = c.get('user');
+  const body = await c.req.json<{ currentPassword?: string; newPassword: string }>();
+  if (!body.newPassword || body.newPassword.length < 8) {
+    return c.json({ error: 'New password must be at least 8 characters' }, 400);
+  }
+
+  const row = await c.env.DB.prepare(
+    'SELECT id, client_id, email, password_hash, first_name, last_name, role, must_reset_password FROM users WHERE id = ?',
+  )
+    .bind(jwtUser.id)
+    .first<{
+      id: string;
+      client_id: string | null;
+      email: string;
+      password_hash: string;
+      first_name: string;
+      last_name: string;
+      role: UserRole;
+      must_reset_password: number;
+    }>();
+  if (!row) return c.json({ error: 'User not found' }, 404);
+
+  if (!row.must_reset_password) {
+    if (!body.currentPassword) return c.json({ error: 'Current password is required' }, 400);
+    const valid = await verifyPassword(body.currentPassword, row.password_hash);
+    if (!valid) return c.json({ error: 'Current password is incorrect' }, 401);
+  }
+
+  const nextHash = await hashPassword(body.newPassword);
+  await c.env.DB.prepare('UPDATE users SET password_hash = ?, must_reset_password = 0 WHERE id = ?')
+    .bind(nextHash, row.id)
+    .run();
+
+  const updatedUser: AuthUser = {
+    id: row.id,
+    email: row.email,
+    role: row.role,
+    clientId: row.client_id,
+    firstName: row.first_name,
+    lastName: row.last_name,
+    mustResetPassword: false,
+  };
+  const token = await signJwt(updatedUser, c.env.JWT_SECRET);
+  return c.json({ token, user: updatedUser });
+});
 
 // ---------------------------------------------------------------------------
 // Super Admin: Institutions (Clients) & Secrets
@@ -159,14 +240,63 @@ app.get('/api/clients', async (c) => {
 app.post('/api/clients', async (c) => {
   const user = c.get('user');
   if (user.role !== 'super_admin') return c.json({ error: 'Forbidden' }, 403);
-  const body = await c.req.json<{ name: string; code: string }>();
+  const body = await c.req.json<{
+    name: string;
+    code: string;
+    adminEmail?: string;
+    adminPassword?: string;
+    adminFirstName?: string;
+    adminLastName?: string;
+  }>();
   if (!body.name || !body.code) return c.json({ error: 'name and code required' }, 400);
 
   const id = crypto.randomUUID();
   const code = body.code.trim().toUpperCase();
   await c.env.DB.prepare('INSERT INTO clients (id, name, code) VALUES (?, ?, ?)').bind(id, body.name.trim(), code).run();
   await c.env.DB.prepare('INSERT INTO client_settings (id, client_id) VALUES (?, ?)').bind(crypto.randomUUID(), id).run();
+
+  if (body.adminEmail?.trim()) {
+    const pwHash = await hashPassword(body.adminPassword || 'Edai@2026');
+    await c.env.DB.prepare(
+      'INSERT INTO users (id, client_id, email, password_hash, first_name, last_name, role, must_reset_password) VALUES (?, ?, ?, ?, ?, ?, ?, 1)',
+    )
+      .bind(
+        crypto.randomUUID(),
+        id,
+        body.adminEmail.toLowerCase().trim(),
+        pwHash,
+        (body.adminFirstName || 'Institution').trim(),
+        (body.adminLastName || 'Admin').trim(),
+        'admin',
+      )
+      .run();
+  }
+
   return c.json({ id, name: body.name.trim(), code }, 201);
+});
+
+app.get('/api/institution', async (c) => {
+  const user = c.get('user');
+  if (!['admin', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
+  const targetClientId = user.role === 'super_admin' ? c.req.query('clientId') || user.clientId : user.clientId;
+  if (!targetClientId) return c.json({ error: 'clientId required' }, 400);
+  const row = await c.env.DB.prepare('SELECT id, name, code, is_active FROM clients WHERE id = ?')
+    .bind(targetClientId)
+    .first();
+  if (!row) return c.json({ error: 'Institution not found' }, 404);
+  return c.json({ institution: row });
+});
+
+app.patch('/api/institution', async (c) => {
+  const user = c.get('user');
+  if (!['admin', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
+  const body = await c.req.json<{ clientId?: string; name: string }>();
+  const targetClientId = user.role === 'super_admin' ? body.clientId || user.clientId : user.clientId;
+  if (!targetClientId || !body.name?.trim()) return c.json({ error: 'name is required' }, 400);
+  await c.env.DB.prepare('UPDATE clients SET name = ? WHERE id = ?')
+    .bind(body.name.trim(), targetClientId)
+    .run();
+  return c.json({ ok: true, name: body.name.trim() });
 });
 
 app.get('/api/settings', async (c) => {
@@ -240,7 +370,7 @@ app.get('/api/users', async (c) => {
 
 app.post('/api/users', async (c) => {
   const user = c.get('user');
-  if (!['admin', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
+  if (!['admin', 'teacher', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
   const body = await c.req.json<{
     clientId?: string;
     email: string;
@@ -250,13 +380,21 @@ app.post('/api/users', async (c) => {
     role: UserRole;
     phone?: string;
   }>();
+
+  if (user.role === 'teacher' && body.role !== 'student') {
+    return c.json({ error: 'Teachers can only onboard student accounts.' }, 403);
+  }
+  if (user.role === 'admin' && !['teacher', 'student'].includes(body.role)) {
+    return c.json({ error: 'Institutions can only onboard teachers and students.' }, 403);
+  }
+
   const targetClientId = user.role === 'super_admin' ? body.clientId || user.clientId : user.clientId;
   if (!targetClientId) return c.json({ error: 'clientId required' }, 400);
 
   const id = crypto.randomUUID();
   const pwHash = await hashPassword(body.password || 'Edai@2026');
   await c.env.DB.prepare(
-    'INSERT INTO users (id, client_id, email, password_hash, first_name, last_name, role, phone) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO users (id, client_id, email, password_hash, first_name, last_name, role, phone, must_reset_password) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)',
   )
     .bind(id, targetClientId, body.email.toLowerCase().trim(), pwHash, body.firstName.trim(), body.lastName.trim(), body.role, body.phone ?? null)
     .run();

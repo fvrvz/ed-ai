@@ -43,12 +43,12 @@ export function CourseChatTab({
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         {messages.length === 0 ? (
           <EditorialCard style={styles.emptyCard}>
-            <StatusBadge label="Course-Locked Vectorize RAG" tone="sage" />
+            <StatusBadge label="AI Study Assistant" tone="sage" />
             <Text style={[styles.emptyTitle, { color: theme.text }]}>
               Ask anything from your course materials
             </Text>
             <Text style={[styles.emptyBody, { color: theme.textMuted }]}>
-              If a topic is missing or confidence is low, EdAI creates a Knowledge Gap issue for faculty instead of guessing.
+              Answers are grounded in your course notes. If a topic is missing, a question is sent to your faculty automatically.
             </Text>
           </EditorialCard>
         ) : null}
@@ -103,7 +103,7 @@ export function CourseChatTab({
           <View style={styles.busyRow}>
             <ActivityIndicator size="small" color={theme.sage} />
             <Text style={[styles.busyText, { color: theme.textMuted }]}>
-              Searching course vectors…
+              Checking course notes…
             </Text>
           </View>
         ) : null}

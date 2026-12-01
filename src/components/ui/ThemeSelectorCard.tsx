@@ -19,7 +19,7 @@ export function ThemeSelectorCard() {
         </Text>
       </View>
       <Text style={[styles.subtitle, { color: theme.textMuted }]}>
-        Switch between System, Light, and Dark themes using native platform controls.
+        Choose your preferred app theme.
       </Text>
       <NativeThemeSelector value={preference} onChange={setPreference} />
     </EditorialCard>

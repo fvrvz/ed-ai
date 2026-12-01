@@ -4,21 +4,27 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../theme/tokens';
 
 export default function ProtectedLayout() {
-  const { isAdmin, isTeacher, isSuperAdmin, isStudent } = useAuth();
+  const { user, isAdmin, isTeacher, isSuperAdmin, isStudent } = useAuth();
   const theme = useTheme();
+  const mustReset = Boolean(user?.mustResetPassword);
 
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.bg } }}>
-      <Stack.Protected guard={isSuperAdmin}>
+      <Stack.Protected guard={mustReset}>
+        <Stack.Screen name="reset-password" />
+      </Stack.Protected>
+      <Stack.Protected guard={!mustReset && isSuperAdmin}>
         <Stack.Screen name="(super-admin)" />
       </Stack.Protected>
-      <Stack.Protected guard={isAdmin || isTeacher}>
+      <Stack.Protected guard={!mustReset && (isAdmin || isTeacher)}>
         <Stack.Screen name="(admin)" />
       </Stack.Protected>
-      <Stack.Protected guard={isStudent}>
+      <Stack.Protected guard={!mustReset && isStudent}>
         <Stack.Screen name="(member)" />
       </Stack.Protected>
-      <Stack.Screen name="course/[id]" />
+      <Stack.Protected guard={!mustReset}>
+        <Stack.Screen name="course/[id]" />
+      </Stack.Protected>
     </Stack>
   );
 }

@@ -68,7 +68,7 @@ export function CourseIssuesTab({
           {issue.resolution_answer ? (
             <View style={[styles.resolutionBox, { backgroundColor: theme.sageSoft }]}>
               <Text style={[styles.resLabel, { color: theme.sage }]}>
-                Verified Answer {issue.is_indexed_to_rag ? '· Indexed to Vectorize' : ''}
+                Verified Answer {issue.is_indexed_to_rag ? '· Added to Course Knowledge' : ''}
               </Text>
               <Text style={[styles.resText, { color: theme.text }]}>{issue.resolution_answer}</Text>
             </View>
@@ -81,7 +81,7 @@ export function CourseIssuesTab({
                 onChangeText={(val) => onDraftChange(issue.id, val)}
               />
               <NativeActionButton
-                title={polishingId === issue.id ? 'Polishing…' : '1-Click AI Polish & Re-Index'}
+                title={polishingId === issue.id ? 'Polishing…' : 'Polish & Publish Answer'}
                 loading={polishingId === issue.id}
                 onPress={() => onPolishAndResolve(issue.id)}
               />

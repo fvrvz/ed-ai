@@ -9,9 +9,10 @@ interface MetricTileProps {
   value: string | number;
   icon: keyof typeof Ionicons.glyphMap;
   tone?: 'accent' | 'teal' | 'amber' | 'neutral';
+  onPress?: () => void;
 }
 
-export function MetricTile({ label, value, icon, tone = 'accent' }: MetricTileProps) {
+export function MetricTile({ label, value, icon, tone = 'accent', onPress }: MetricTileProps) {
   const theme = useTheme();
 
   const iconColor =
@@ -33,9 +34,12 @@ export function MetricTile({ label, value, icon, tone = 'accent' }: MetricTilePr
           : theme.bgElevated;
 
   return (
-    <EditorialCard style={styles.tile}>
-      <View style={[styles.iconWrap, { backgroundColor: iconBg }]}>
-        <Ionicons name={icon} size={18} color={iconColor} />
+    <EditorialCard style={styles.tile} onPress={onPress}>
+      <View style={styles.topRow}>
+        <View style={[styles.iconWrap, { backgroundColor: iconBg }]}>
+          <Ionicons name={icon} size={18} color={iconColor} />
+        </View>
+        {onPress ? <Ionicons name="chevron-forward" size={16} color={theme.textSubtle} /> : null}
       </View>
       <Text style={[styles.value, { color: theme.text }]}>{value}</Text>
       <Text style={[styles.label, { color: theme.textMuted }]} numberOfLines={1}>
@@ -52,13 +56,18 @@ const styles = StyleSheet.create({
     gap: SPACING.xs,
     padding: SPACING.md,
   },
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 2,
+  },
   iconWrap: {
     width: 34,
     height: 34,
     borderRadius: RADII.sm,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 2,
   },
   value: {
     fontSize: 26,

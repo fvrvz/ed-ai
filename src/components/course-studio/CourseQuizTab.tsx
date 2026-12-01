@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { QuizItem, QuizQuestion } from '../../lib/api-client';
 import { AppInput, EditorialCard } from '../ui/Primitives';
 import { NativeActionButton } from '../ui/NativeControls';
+import { ProgressBar } from '../ui/ProgressBar';
 import { RADII, SPACING, useTheme } from '../../theme/tokens';
 
 interface CourseQuizTabProps {
@@ -35,13 +36,14 @@ export function CourseQuizTab({
       {isStaff ? (
         <EditorialCard style={styles.card}>
           <Text style={[styles.heading, { color: theme.text }]}>
-            Generate Syllabus-Locked Quiz (AI)
+            Create Practice Quiz
           </Text>
           <AppInput
-            placeholder="Quiz title (e.g. Week 4 Backprop Check)"
+            placeholder="Quiz title (e.g. Week 4 Check)"
             value={quizTitle}
             onChangeText={onQuizTitleChange}
           />
+          {quizBusy ? <ProgressBar progress={68} label="Generating questions from course notes…" /> : null}
           <NativeActionButton
             title={quizBusy ? 'Generating…' : 'Generate 5-Question Quiz'}
             loading={quizBusy}

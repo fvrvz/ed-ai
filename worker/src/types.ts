@@ -24,6 +24,7 @@ export interface AuthUser {
   clientId: string | null;
   firstName: string;
   lastName: string;
+  mustResetPassword?: boolean;
 }
 
 export interface AppVariables {
