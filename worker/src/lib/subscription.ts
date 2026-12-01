@@ -287,7 +287,12 @@ export async function runSubscriptionLifecycleCron(env: Env): Promise<{
       await deleteStorageObject(env, env.STORAGE_PROVIDER, d.storage_key).catch(() => {});
     }
 
-    await env.DB.prepare('DELETE FROM clients WHERE id = ?').bind(inst.id).run();
+    // Explicitly delete all linked users (teachers, parents, students, admins) and the institution
+    await env.DB.batch([
+      env.DB.prepare('PRAGMA foreign_keys = ON'),
+      env.DB.prepare('DELETE FROM users WHERE client_id = ?').bind(inst.id),
+      env.DB.prepare('DELETE FROM clients WHERE id = ?').bind(inst.id),
+    ]);
     deletedCount++;
   }
 
