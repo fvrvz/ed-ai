@@ -188,7 +188,8 @@ export const AppInput: React.FC<
 export const StatusBadge: React.FC<{
   label: string;
   tone?: 'sage' | 'terracotta' | 'amber' | 'danger' | 'neutral';
-}> = ({ label, tone = 'neutral' }) => {
+  style?: StyleProp<ViewStyle>;
+}> = ({ label, tone = 'neutral', style }) => {
   const theme = useTheme();
   const map = {
     sage: { bg: theme.sageSoft, fg: theme.sage },
@@ -199,7 +200,7 @@ export const StatusBadge: React.FC<{
   } as const;
 
   return (
-    <View style={[styles.badge, { backgroundColor: map[tone].bg }]}>
+    <View style={[styles.badge, { backgroundColor: map[tone].bg }, style]}>
       <Text style={[styles.badgeText, { color: map[tone].fg }]}>{label}</Text>
     </View>
   );
