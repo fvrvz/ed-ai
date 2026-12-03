@@ -729,6 +729,20 @@ app.put('/api/settings', async (c) => {
   if (!targetClientId) return c.json({ error: 'clientId required' }, 400);
   if (user.role !== 'super_admin' && targetClientId !== user.clientId) return c.json({ error: 'Forbidden' }, 403);
 
+  if (user.role !== 'super_admin' && typeof body.groqApiKey === 'string' && body.groqApiKey.trim() !== '') {
+    const sub = await syncAndGetInstitutionSubscription(c.env.DB, targetClientId);
+    if (sub && !sub.policy.customAiProvider) {
+      return c.json(
+        {
+          error: 'Custom AI provider keys require the Institution Enterprise plan.',
+          code: 'PLAN_FEATURE_LOCKED',
+          requiredPlan: 'enterprise_yearly',
+        },
+        403,
+      );
+    }
+  }
+
   await c.env.DB.prepare(
     `INSERT INTO client_settings (id, client_id, groq_api_key, groq_model_name, socratic_default)
      VALUES (?, ?, ?, ?, ?)
@@ -793,6 +807,30 @@ app.post('/api/users', async (c) => {
   const targetClientId = user.role === 'super_admin' ? body.clientId || user.clientId : user.clientId;
   if (!targetClientId) return c.json({ error: 'clientId required' }, 400);
 
+  if (user.role !== 'super_admin' && (body.role === 'student' || body.role === 'teacher')) {
+    const sub = await syncAndGetInstitutionSubscription(c.env.DB, targetClientId);
+    if (sub) {
+      const cap = body.role === 'student' ? sub.policy.maxStudents : sub.policy.maxTeachers;
+      if (cap !== null) {
+        const countRow = await c.env.DB.prepare(
+          'SELECT COUNT(*) as total FROM users WHERE client_id = ? AND role = ?',
+        )
+          .bind(targetClientId, body.role)
+          .first<{ total: number }>();
+        if ((countRow?.total ?? 0) >= cap) {
+          return c.json(
+            {
+              error: `Your ${sub.policy.label} plan allows up to ${cap} ${body.role}s. Upgrade to add more.`,
+              code: 'PLAN_LIMIT_REACHED',
+              requiredPlan: 'campus_yearly',
+            },
+            403,
+          );
+        }
+      }
+    }
+  }
+
   const id = crypto.randomUUID();
   const temporaryPassword = body.password?.trim() || generateTempPassword();
   const pwHash = await hashPassword(temporaryPassword);
@@ -839,6 +877,41 @@ app.post('/api/users/bulk', async (c) => {
     rows: Array<{ firstName: string; lastName?: string; email: string; phone?: string }>;
   }>();
   const rows = Array.isArray(body.rows) ? body.rows.slice(0, 100) : [];
+
+  if (user.role !== 'super_admin') {
+    const sub = await syncAndGetInstitutionSubscription(c.env.DB, user.clientId);
+    if (sub && !sub.policy.bulkCsvImport) {
+      return c.json(
+        {
+          error: 'Bulk CSV student onboarding requires Campus Yearly or Institution Enterprise.',
+          code: 'PLAN_FEATURE_LOCKED',
+          requiredPlan: 'campus_yearly',
+        },
+        403,
+      );
+    }
+    if (sub && sub.policy.maxStudents !== null) {
+      const countRow = await c.env.DB.prepare(
+        "SELECT COUNT(*) as total FROM users WHERE client_id = ? AND role = 'student'",
+      )
+        .bind(user.clientId)
+        .first<{ total: number }>();
+      const remaining = Math.max(0, sub.policy.maxStudents - (countRow?.total ?? 0));
+      if (remaining === 0 || rows.length > remaining) {
+        return c.json(
+          {
+            error:
+              remaining === 0
+                ? `Student limit (${sub.policy.maxStudents}) reached on ${sub.policy.label}. Upgrade to import more students.`
+                : `Only ${remaining} student slot(s) remaining on ${sub.policy.label} (tried importing ${rows.length}).`,
+            code: 'PLAN_LIMIT_REACHED',
+            requiredPlan: 'campus_yearly',
+          },
+          403,
+        );
+      }
+    }
+  }
 
   const created: Array<{ email: string; firstName: string; lastName: string; temporaryPassword: string }> = [];
   const skipped: Array<{ email: string; reason: string }> = [];
@@ -1303,6 +1376,19 @@ app.get('/api/audit-logs', async (c) => {
   if (!user.clientId && user.role !== 'super_admin') return c.json({ logs: [] });
 
   const clientId = user.role === 'super_admin' ? c.req.query('clientId') || user.clientId : user.clientId;
+  if (user.role !== 'super_admin' && clientId) {
+    const sub = await syncAndGetInstitutionSubscription(c.env.DB, clientId);
+    if (sub && !sub.policy.auditLogs) {
+      return c.json(
+        {
+          error: 'Full Audit History requires Campus Yearly or Institution Enterprise.',
+          code: 'PLAN_FEATURE_LOCKED',
+          requiredPlan: 'campus_yearly',
+        },
+        403,
+      );
+    }
+  }
   const { results } = await c.env.DB.prepare(
     'SELECT * FROM audit_logs WHERE client_id = ? ORDER BY created_at DESC LIMIT 60',
   )
@@ -1355,6 +1441,25 @@ app.post('/api/courses', async (c) => {
 
   const body = await c.req.json<{ title: string; description?: string; socraticMode?: boolean; isPublished?: boolean }>();
   if (!body.title) return c.json({ error: 'title required' }, 400);
+
+  if (user.role !== 'super_admin') {
+    const sub = await syncAndGetInstitutionSubscription(c.env.DB, user.clientId);
+    if (sub && sub.policy.maxCourses !== null) {
+      const countRow = await c.env.DB.prepare('SELECT COUNT(*) as total FROM courses WHERE client_id = ?')
+        .bind(user.clientId)
+        .first<{ total: number }>();
+      if ((countRow?.total ?? 0) >= sub.policy.maxCourses) {
+        return c.json(
+          {
+            error: `Your ${sub.policy.label} plan supports up to ${sub.policy.maxCourses} active courses. Upgrade to Campus Yearly for unlimited courses.`,
+            code: 'PLAN_LIMIT_REACHED',
+            requiredPlan: 'campus_yearly',
+          },
+          403,
+        );
+      }
+    }
+  }
 
   const id = crypto.randomUUID();
   await c.env.DB.prepare(

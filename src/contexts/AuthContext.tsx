@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { api, AuthUser, getStoredToken, InstitutionSubscription, setStoredToken, UserRole } from '@lib/api-client';
+import { clearPersistedQueryCache } from '@lib/query-persistence';
 import { registerForPushNotificationsAsync } from '@lib/push-notifications';
 
 interface AuthContextValue {
@@ -99,6 +100,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const logout = async () => {
     await setStoredToken(null);
+    await clearPersistedQueryCache();
     setUser(null);
     setInstitutionSubscription(null);
   };

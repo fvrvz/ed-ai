@@ -1,5 +1,12 @@
-import React, { useEffect, useRef } from 'react';
-import { Animated, LayoutAnimation, Platform, UIManager, type ViewStyle } from 'react-native';
+import React, { useEffect } from 'react';
+import { LayoutAnimation, Platform, UIManager, type ViewStyle } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withTiming,
+} from 'react-native-reanimated';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -20,29 +27,19 @@ export function FadeInView({
   delay?: number;
   style?: ViewStyle;
 }) {
-  const opacity = useRef(new Animated.Value(0)).current;
-  const translateY = useRef(new Animated.Value(8)).current;
+  const opacity = useSharedValue(0);
+  const translateY = useSharedValue(6);
 
   useEffect(() => {
-    Animated.parallel([
-      Animated.timing(opacity, {
-        toValue: 1,
-        duration: 220,
-        delay,
-        useNativeDriver: true,
-      }),
-      Animated.timing(translateY, {
-        toValue: 0,
-        duration: 220,
-        delay,
-        useNativeDriver: true,
-      }),
-    ]).start();
+    const config = { duration: 190, easing: Easing.out(Easing.cubic) };
+    opacity.value = delay > 0 ? withDelay(delay, withTiming(1, config)) : withTiming(1, config);
+    translateY.value = delay > 0 ? withDelay(delay, withTiming(0, config)) : withTiming(0, config);
   }, [delay, opacity, translateY]);
 
-  return (
-    <Animated.View style={[{ opacity, transform: [{ translateY }] }, style]}>
-      {children}
-    </Animated.View>
-  );
+  const animatedStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [{ translateY: translateY.value }],
+  }));
+
+  return <Animated.View style={[animatedStyle, style]}>{children}</Animated.View>;
 }

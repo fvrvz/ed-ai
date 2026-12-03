@@ -1,5 +1,6 @@
 import type { Env } from '../types';
 import { sendEdaiEmail } from './email';
+import { getPlanPolicy, type EdaiPlanPolicy } from './plan-policies';
 import { deleteStorageObject } from './storage';
 
 export interface InstitutionSubscriptionState {
@@ -9,6 +10,7 @@ export interface InstitutionSubscriptionState {
   isActive: boolean;
   subscriptionStatus: 'trial' | 'active' | 'expired' | 'disabled';
   subscriptionPlan: string;
+  policy: EdaiPlanPolicy;
   trialEndsAt: string | null;
   subscriptionEndsAt: string | null;
   disabledAt: string | null;
@@ -107,6 +109,7 @@ export async function syncAndGetInstitutionSubscription(
           isActive: false,
           subscriptionStatus: nextStatus,
           subscriptionPlan: updated.subscription_plan,
+          policy: getPlanPolicy(updated.subscription_plan),
           trialEndsAt: updated.trial_ends_at,
           subscriptionEndsAt: updated.subscription_ends_at,
           disabledAt: updated.disabled_at,
@@ -124,6 +127,7 @@ export async function syncAndGetInstitutionSubscription(
     isActive: hasValidSub,
     subscriptionStatus: (hasValidSub ? row.subscription_status : 'expired') as InstitutionSubscriptionState['subscriptionStatus'],
     subscriptionPlan: row.subscription_plan,
+    policy: getPlanPolicy(row.subscription_plan),
     trialEndsAt: row.trial_ends_at,
     subscriptionEndsAt: row.subscription_ends_at,
     disabledAt: row.disabled_at,

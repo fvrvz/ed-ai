@@ -1,18 +1,23 @@
-import React from 'react';
-import { ActivityIndicator, View } from 'react-native';
-import { Stack } from 'expo-router';
+import React, { useEffect } from 'react';
+import { AppState, Platform, View } from 'react-native';
+import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import { ListSkeleton, MetricGridSkeleton, SkeletonBox } from '@components/ui/Skeleton';
 import { AuthProvider, useAuth } from '@contexts/AuthContext';
 import { ThemeProvider } from '@contexts/ThemeContext';
-import { ToastProvider } from '@contexts/ToastContext';
-import { useTheme } from '@theme/tokens';
+import { ToastProvider, useToast } from '@contexts/ToastContext';
+import { setupNotificationListeners } from '@lib/push-notifications';
+import { hydrateQueryCache, setupQueryCachePersistence } from '@lib/query-persistence';
+import { SPACING, useTheme } from '@theme/tokens';
 
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 30_000,
+      staleTime: 45_000,
+      gcTime: 24 * 60 * 60 * 1000,
       retry: 1,
+      refetchOnReconnect: true,
     },
   },
 });
@@ -23,8 +28,13 @@ function RootNavigator() {
 
   if (isLoading) {
     return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: theme.bg }}>
-        <ActivityIndicator size="large" color={theme.sage} />
+      <View style={{ flex: 1, backgroundColor: theme.bg, padding: SPACING.xl, paddingTop: 64, gap: SPACING.xl }}>
+        <View style={{ gap: SPACING.sm }}>
+          <SkeletonBox width={140} height={26} />
+          <SkeletonBox width={210} height={14} />
+        </View>
+        <MetricGridSkeleton />
+        <ListSkeleton rows={3} />
       </View>
     );
   }
@@ -43,6 +53,18 @@ function RootNavigator() {
 
 function ThemedRoot() {
   const theme = useTheme();
+  const qc = useQueryClient();
+  const { showToast } = useToast();
+  const router = useRouter();
+
+  useEffect(() => {
+    return setupNotificationListeners({
+      queryClient: qc,
+      showToast,
+      onNavigate: (path) => router.push(path as never),
+    });
+  }, [qc, router, showToast]);
+
   return (
     <>
       <StatusBar style={theme.mode === 'dark' ? 'light' : 'dark'} />
@@ -52,6 +74,20 @@ function ThemedRoot() {
 }
 
 export default function RootLayout() {
+  useEffect(() => {
+    void hydrateQueryCache(queryClient);
+    const stopPersist = setupQueryCachePersistence(queryClient);
+    const sub = AppState.addEventListener('change', (status) => {
+      if (Platform.OS !== 'web') {
+        focusManager.setFocused(status === 'active');
+      }
+    });
+    return () => {
+      stopPersist();
+      sub.remove();
+    };
+  }, []);
+
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>

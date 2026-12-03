@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import { useAuth } from '@contexts/AuthContext';
 import { api } from '@lib/api-client';
 import { EditorialCard, ScreenContainer, SectionHeading, StatusBadge } from '@ui/Primitives';
@@ -87,7 +88,26 @@ export const CoursesScreen: React.FC = () => {
           {courses.map((course, idx) => (
             <Pressable
               key={course.id}
-              onPress={() => router.push(`/(protected)/course/${course.id}`)}
+              onPressIn={() => {
+                void queryClient.prefetchQuery({
+                  queryKey: ['course-docs', course.id],
+                  queryFn: () => api.listDocuments(course.id),
+                });
+                void queryClient.prefetchQuery({
+                  queryKey: ['course-issues', course.id],
+                  queryFn: () => api.listIssues({ courseId: course.id }),
+                });
+                void queryClient.prefetchQuery({
+                  queryKey: ['course-quizzes', course.id],
+                  queryFn: () => api.listQuizzes(course.id),
+                });
+              }}
+              onPress={() => {
+                if (Platform.OS !== 'web') {
+                  Haptics.selectionAsync().catch(() => {});
+                }
+                router.push(`/(protected)/course/${course.id}`);
+              }}
               style={({ pressed }) => [
                 styles.courseRow,
                 idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border },

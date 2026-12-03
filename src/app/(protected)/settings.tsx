@@ -2,9 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
+import Constants from 'expo-constants';
 import { useAuth } from '@contexts/AuthContext';
 import { useToast } from '@contexts/ToastContext';
 import { api } from '@lib/api-client';
+import { getPlanPolicy } from '@lib/plan-policies';
 import { AppInput, EditorialCard, ScreenContainer, StatusBadge } from '@ui/Primitives';
 import { NativeActionButton, NativeSwitch } from '@ui/NativeControls';
 import { ScreenHeader } from '@ui/ScreenHeader';
@@ -12,9 +14,11 @@ import { ProfileAppearanceSection } from '@components/settings/ProfileAppearance
 import { SPACING, useTheme } from '@theme/tokens';
 
 export default function SettingsScreen() {
-  const { isAdmin, isSuperAdmin } = useAuth();
+  const { isAdmin, isSuperAdmin, institutionSubscription } = useAuth();
   const { showToast } = useToast();
   const canManageInstitution = isAdmin || isSuperAdmin;
+  const planPolicy = getPlanPolicy(institutionSubscription?.subscriptionPlan);
+  const canUseCustomAiKey = isSuperAdmin || planPolicy.customAiProvider;
   const theme = useTheme();
   const queryClient = useQueryClient();
 
@@ -135,21 +139,49 @@ export default function SettingsScreen() {
           <EditorialCard style={styles.card}>
             <View style={styles.rowBetween}>
               <View style={styles.titleIconRow}>
+                <Ionicons name="ribbon-outline" size={18} color={theme.sage} />
+                <Text style={[styles.cardTitle, { color: theme.text }]}>Subscription Plan</Text>
+              </View>
+              <StatusBadge label={planPolicy.label} tone="sage" />
+            </View>
+            <Text style={{ fontSize: 12.5, color: theme.textMuted, lineHeight: 18 }}>
+              Students: {planPolicy.maxStudents ?? 'Unlimited'} · Teachers: {planPolicy.maxTeachers ?? 'Unlimited'} · Courses: {planPolicy.maxCourses ?? 'Unlimited'}
+            </Text>
+            <Text style={{ fontSize: 12, color: theme.textSubtle }}>
+              Bulk CSV: {planPolicy.bulkCsvImport ? 'Included' : 'Campus+'} · Audit History: {planPolicy.auditLogs ? 'Included' : 'Campus+'} · Custom AI Key: {planPolicy.customAiProvider ? 'Included' : 'Enterprise'}
+            </Text>
+          </EditorialCard>
+
+          <EditorialCard style={styles.card}>
+            <View style={styles.rowBetween}>
+              <View style={styles.titleIconRow}>
                 <Ionicons name="key-outline" size={18} color={theme.sage} />
                 <Text style={[styles.cardTitle, { color: theme.text }]}>AI Provider</Text>
               </View>
               <StatusBadge
-                label={settingsQuery.data?.hasGroqKey ? `Active ${settingsQuery.data.groqKeyMasked}` : 'Not Set'}
-                tone={settingsQuery.data?.hasGroqKey ? 'sage' : 'amber'}
+                label={
+                  !canUseCustomAiKey
+                    ? 'Enterprise Only'
+                    : settingsQuery.data?.hasGroqKey
+                      ? `Active ${settingsQuery.data.groqKeyMasked}`
+                      : 'Not Set'
+                }
+                tone={!canUseCustomAiKey ? 'amber' : settingsQuery.data?.hasGroqKey ? 'sage' : 'amber'}
               />
             </View>
-            <AppInput
-              label="API Key"
-              placeholder="Enter new key to update"
-              secureTextEntry
-              value={groqKey}
-              onChangeText={setGroqKey}
-            />
+            {canUseCustomAiKey ? (
+              <AppInput
+                label="API Key"
+                placeholder="Enter new key to update"
+                secureTextEntry
+                value={groqKey}
+                onChangeText={setGroqKey}
+              />
+            ) : (
+              <Text style={{ fontSize: 12.5, color: theme.textMuted }}>
+                Custom AI provider keys are available on the Institution Enterprise plan.
+              </Text>
+            )}
             <AppInput label="Model Name" value={modelName} onChangeText={setModelName} />
             <NativeSwitch
               label="Default Socratic Mode"
@@ -165,6 +197,10 @@ export default function SettingsScreen() {
           </EditorialCard>
         </>
       ) : null}
+
+      <Text style={{ textAlign: 'center', fontSize: 12, color: theme.textSubtle, marginTop: SPACING.sm }}>
+        EdAI · v{Constants.expoConfig?.version ?? '1.0.0'}
+      </Text>
     </ScreenContainer>
   );
 }

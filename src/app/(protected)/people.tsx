@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@contexts/AuthContext';
 import { useToast } from '@contexts/ToastContext';
 import { api, type UserRole } from '@lib/api-client';
+import { getPlanPolicy } from '@lib/plan-policies';
 import {
   AppInput,
   EditorialCard,
@@ -19,9 +20,11 @@ import { ParentLinkCard } from '@components/people/ParentLinkCard';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@theme/tokens';
 
 export default function PeopleDirectoryScreen() {
-  const { user, isAdmin, isSuperAdmin, hasPermission } = useAuth();
+  const { user, isAdmin, isSuperAdmin, hasPermission, institutionSubscription } = useAuth();
   const { showToast } = useToast();
   const canManageInstitution = isAdmin || isSuperAdmin;
+  const planPolicy = getPlanPolicy(institutionSubscription?.subscriptionPlan);
+  const canBulkCsv = isSuperAdmin || planPolicy.bulkCsvImport;
   const canToggleStatus = canManageInstitution || hasPermission('manage_student_status');
   const theme = useTheme();
   const queryClient = useQueryClient();
@@ -216,12 +219,24 @@ export default function PeopleDirectoryScreen() {
         />
       </EditorialCard>
 
-      <BulkCsvCard
-        onDone={() => {
-          queryClient.invalidateQueries({ queryKey: ['users'] });
-          queryClient.invalidateQueries({ queryKey: ['institution-analytics'] });
-        }}
-      />
+      {canBulkCsv ? (
+        <BulkCsvCard
+          onDone={() => {
+            queryClient.invalidateQueries({ queryKey: ['users'] });
+            queryClient.invalidateQueries({ queryKey: ['institution-analytics'] });
+          }}
+        />
+      ) : (
+        <EditorialCard style={styles.card}>
+          <View style={styles.titleIconRow}>
+            <Ionicons name="lock-closed-outline" size={18} color={theme.textSubtle} />
+            <Text style={[styles.cardTitle, { color: theme.text }]}>Bulk CSV Student Import</Text>
+          </View>
+          <Text style={{ fontSize: 12.5, color: theme.textMuted }}>
+            Bulk CSV onboarding requires Campus Yearly or Institution Enterprise (current: {planPolicy.label}).
+          </Text>
+        </EditorialCard>
+      )}
 
       <ParentLinkCard users={users} />
 

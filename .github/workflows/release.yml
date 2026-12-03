@@ -10,8 +10,16 @@ on:
         required: true
         default: android
 
+concurrency:
+  group: release-${{ github.event.release.tag_name || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
 jobs:
   deploy-worker:
+    name: Deploy Worker & D1 Migrations
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,7 +32,7 @@ jobs:
 
       - name: Install Worker dependencies
         working-directory: worker
-        run: npm ci
+        run: npm ci --prefer-offline
 
       - name: Apply D1 migrations & deploy Worker
         working-directory: worker
@@ -34,11 +42,9 @@ jobs:
           npx wrangler d1 migrations apply edai-db --remote
           npx wrangler deploy
 
-  build-app-packages:
-    needs: deploy-worker
+  build-android-apk:
+    name: Build Android APK (EAS)
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -46,6 +52,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: package-lock.json
 
       - uses: expo/expo-github-action@v8
         with:
@@ -53,9 +60,9 @@ jobs:
           token: ${{ secrets.EXPO_TOKEN }}
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --prefer-offline
 
-      - name: Build Android AAB via EAS & Upload to GitHub Release
+      - name: Build Android APK via EAS & Upload to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
@@ -73,9 +80,55 @@ jobs:
             if [ -n "$BUILD_URL" ]; then
               EXT="${BUILD_URL##*.}"
               EXT="${EXT%%\?*}"
-              [ -z "$EXT" ] && EXT="aab"
+              [ -z "$EXT" ] && EXT="apk"
               ASSET_NAME="edai-android-${RELEASE_TAG}.${EXT}"
               curl -fSL "$BUILD_URL" -o "$ASSET_NAME"
               gh release upload "$RELEASE_TAG" "$ASSET_NAME" --clobber
             fi
           fi
+
+  build-windows-exe:
+    name: Build Windows EXE
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Cache Electron & Builder binaries
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+          key: ${{ runner.os }}-electron-${{ hashFiles('desktop/package.json') }}
+          restore-keys: |
+            ${{ runner.os }}-electron-
+
+      - name: Install app dependencies
+        run: npm ci --prefer-offline
+
+      - name: Export Expo Web bundle
+        run: npx expo export --platform web
+
+      - name: Install Desktop packager & build Windows EXE
+        working-directory: desktop
+        run: |
+          npm install --no-audit --no-fund
+          npm run dist:win
+
+      - name: Upload Windows EXE to GitHub Release
+        if: github.event.release.tag_name != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          $exe = "desktop/dist-electron/edai-windows.exe"
+          $asset = "edai-windows-$env:RELEASE_TAG.exe"
+          Copy-Item $exe $asset -Force
+          gh release upload $env:RELEASE_TAG $asset --clobber
