@@ -2,7 +2,9 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
+import { useAuth } from '@contexts/AuthContext';
 import { api } from '@lib/api-client';
+import { getPlanPolicy } from '@lib/plan-policies';
 import { EditorialCard, ScreenContainer, StatusBadge } from '@ui/Primitives';
 import { ScreenHeader } from '@ui/ScreenHeader';
 import { ListSkeleton } from '@ui/Skeleton';
@@ -10,9 +12,14 @@ import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@theme/tokens';
 
 export default function AuditLogsScreen() {
   const theme = useTheme();
+  const { isSuperAdmin, institutionSubscription } = useAuth();
+  const policy = getPlanPolicy(institutionSubscription?.subscriptionPlan);
+  const canAccessAudit = isSuperAdmin || policy.auditLogs;
+
   const { data, isLoading } = useQuery({
     queryKey: ['audit-logs'],
     queryFn: () => api.listAuditLogs(),
+    enabled: canAccessAudit,
   });
 
   const logs = data?.logs || [];
@@ -24,7 +31,17 @@ export default function AuditLogsScreen() {
         subtitle="Critical changes across members, courses, and organization"
       />
 
-      {isLoading ? (
+      {!canAccessAudit ? (
+        <EditorialCard style={styles.emptyCard}>
+          <Ionicons name="lock-closed-outline" size={26} color={theme.textSubtle} />
+          <Text style={[styles.emptyText, { color: theme.text }]}>
+            Audit History requires Campus Yearly or Institution Enterprise.
+          </Text>
+          <Text style={[styles.emptyText, { color: theme.textMuted }]}>
+            Current plan: {policy.label}
+          </Text>
+        </EditorialCard>
+      ) : isLoading ? (
         <ListSkeleton rows={5} />
       ) : logs.length === 0 ? (
         <EditorialCard style={styles.emptyCard}>

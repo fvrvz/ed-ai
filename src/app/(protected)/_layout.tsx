@@ -15,8 +15,10 @@ export default function ProtectedLayout() {
       screenOptions={{
         headerShown: false,
         contentStyle: { backgroundColor: theme.bg },
-        animation: Platform.OS === 'ios' ? 'default' : 'fade_from_bottom',
+        animation: Platform.OS === 'ios' ? 'default' : 'ios_from_right',
         animationDuration: 220,
+        gestureEnabled: true,
+        fullScreenGestureEnabled: true,
       }}
     >
       <Stack.Protected guard={mustReset}>

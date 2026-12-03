@@ -1,0 +1,35 @@
+{
+  "name": "edai-desktop",
+  "version": "1.0.4",
+  "description": "EdAI Smart Campus & Study Companion Desktop",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "dist:win": "electron-builder --win portable --x64"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "com.fvrvz.edai.desktop",
+    "productName": "EdAI",
+    "directories": {
+      "output": "dist-electron"
+    },
+    "files": [
+      "main.js",
+      {
+        "from": "../dist",
+        "to": "web-dist",
+        "filter": ["**/*"]
+      }
+    ],
+    "win": {
+      "target": ["portable"]
+    },
+    "portable": {
+      "artifactName": "edai-windows.exe"
+    }
+  }
+}

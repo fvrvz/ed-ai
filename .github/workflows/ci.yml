@@ -6,8 +6,13 @@ on:
   push:
     branches: [develop, main]
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  mobile-and-worker:
+  check-mobile:
+    name: Typecheck (Mobile)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -16,16 +21,29 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: package-lock.json
 
       - name: Install mobile dependencies
-        run: npm ci
+        run: npm ci --prefer-offline
 
       - name: TypeScript check (Mobile)
         run: npx tsc --noEmit
 
+  check-worker:
+    name: Typecheck (Worker)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+
       - name: Install Worker dependencies
         working-directory: worker
-        run: npm ci
+        run: npm ci --prefer-offline
 
       - name: TypeScript check (Worker)
         working-directory: worker
