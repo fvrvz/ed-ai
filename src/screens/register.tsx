@@ -54,7 +54,7 @@ export default function RegisterScreen() {
           style={styles.logo}
           resizeMode="contain"
         />
-        <StatusBadge label="Faculty Onboarding" tone="sage" />
+        <StatusBadge label="Faculty Onboarding" tone="sage" style={{ alignSelf: 'center' }} />
         <Text style={[styles.title, { color: theme.text }]}>Join your institution</Text>
         <Text style={[styles.subtitle, { color: theme.textMuted }]}>
           Students receive login credentials directly from their teacher or institution.

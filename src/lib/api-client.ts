@@ -176,7 +176,10 @@ export interface QuizItem {
 }
 
 const TOKEN_KEY = 'edai_auth_token_v2';
-const API_BASE = process.env.EXPO_PUBLIC_API_URL || 'http://127.0.0.1:8787';
+const PROD_API_URL = 'https://edai-api.codefaraaz.workers.dev';
+const API_BASE =
+  process.env.EXPO_PUBLIC_API_URL ||
+  (typeof __DEV__ !== 'undefined' && __DEV__ ? 'http://127.0.0.1:8787' : PROD_API_URL);
 
 export async function getStoredToken(): Promise<string | null> {
   if (Platform.OS === 'web') {
@@ -207,7 +210,12 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     headers['Content-Type'] = 'application/json';
   }
 
-  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  } catch {
+    throw new Error('Unable to reach EdAI servers. Please check your internet connection and try again.');
+  }
   const text = await res.text();
   let data: unknown = null;
   try {

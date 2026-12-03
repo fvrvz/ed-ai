@@ -38,7 +38,7 @@ export default function LoginScreen() {
           style={styles.logo}
           resizeMode="contain"
         />
-        <StatusBadge label="Smart Campus" tone="sage" />
+        <StatusBadge label="Smart Campus" tone="sage" style={{ alignSelf: 'center' }} />
         <Text style={[styles.title, { color: theme.text }]}>Welcome back to EdAI</Text>
         <Text style={[styles.subtitle, { color: theme.textMuted }]}>
           Access your courses, AI study assistant, attendance, and campus updates.
