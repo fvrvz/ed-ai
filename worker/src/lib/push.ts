@@ -17,17 +17,36 @@ export async function sendExpoPush(
   const messages = results.map((r) => ({
     to: r.token,
     sound: 'default',
+    channelId: 'edai_alerts',
+    priority: 'high',
     title: payload.title,
     body: payload.body,
     data: payload.data ?? {},
   }));
 
   try {
-    await fetch('https://exp.host/--/api/v2/push/send', {
+    const res = await fetch('https://exp.host/--/api/v2/push/send', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(messages),
     });
+    if (res.ok) {
+      const json = (await res.json().catch(() => null)) as {
+        data?: Array<{ status?: string; details?: { error?: string } }>;
+      } | null;
+      if (Array.isArray(json?.data)) {
+        const invalidTokens = results
+          .filter((_, idx) => json.data?.[idx]?.details?.error === 'DeviceNotRegistered')
+          .map((r) => r.token);
+        if (invalidTokens.length > 0) {
+          const delPlaceholders = invalidTokens.map(() => '?').join(',');
+          await db
+            .prepare(`DELETE FROM expo_push_tokens WHERE token IN (${delPlaceholders})`)
+            .bind(...invalidTokens)
+            .run();
+        }
+      }
+    }
   } catch (err) {
     console.warn('Expo push failed:', err instanceof Error ? err.message : err);
   }

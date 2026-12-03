@@ -1,5 +1,13 @@
-import React, { useEffect, useRef } from 'react';
-import { Animated, StyleSheet, View, type ViewStyle } from 'react-native';
+import React, { useEffect } from 'react';
+import { StyleSheet, View, type ViewStyle } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 import { RADII, SPACING, useTheme } from '@theme/tokens';
 
 export function SkeletonBox({
@@ -14,18 +22,22 @@ export function SkeletonBox({
   style?: ViewStyle;
 }) {
   const theme = useTheme();
-  const opacity = useRef(new Animated.Value(0.45)).current;
+  const opacity = useSharedValue(0.45);
 
   useEffect(() => {
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(opacity, { toValue: 0.9, duration: 700, useNativeDriver: true }),
-        Animated.timing(opacity, { toValue: 0.45, duration: 700, useNativeDriver: true }),
-      ]),
+    opacity.value = withRepeat(
+      withSequence(
+        withTiming(0.88, { duration: 680, easing: Easing.inOut(Easing.ease) }),
+        withTiming(0.45, { duration: 680, easing: Easing.inOut(Easing.ease) }),
+      ),
+      -1,
+      false,
     );
-    loop.start();
-    return () => loop.stop();
   }, [opacity]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+  }));
 
   return (
     <Animated.View
@@ -35,8 +47,8 @@ export function SkeletonBox({
           height,
           borderRadius: radius,
           backgroundColor: theme.bgElevated,
-          opacity,
         },
+        animatedStyle,
         style,
       ]}
     />

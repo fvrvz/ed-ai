@@ -2,6 +2,7 @@ import React from 'react';
 import { Platform } from 'react-native';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@theme/tokens';
 
@@ -12,9 +13,18 @@ export default function MemberTabsLayout() {
 
   return (
     <Tabs
+      screenListeners={{
+        tabPress: () => {
+          if (Platform.OS !== 'web') {
+            Haptics.selectionAsync().catch(() => {});
+          }
+        },
+      }}
       screenOptions={{
         headerShown: false,
-        animation: 'shift',
+        animation: 'fade',
+        lazy: false,
+        freezeOnBlur: true,
         tabBarActiveTintColor: theme.sage,
         tabBarInactiveTintColor: theme.textSubtle,
         tabBarLabelStyle: {

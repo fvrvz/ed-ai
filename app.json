@@ -2,14 +2,17 @@
   "expo": {
     "name": "edai",
     "slug": "edai",
-    "version": "1.0.0",
+    "version": "1.0.4",
     "orientation": "portrait",
     "icon": "./assets/expo.icon/Assets/default.png",
     "scheme": "edai",
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/expo.icon/Assets/profile.png",
-      "bundleIdentifier": "com.fvrvz.edai"
+      "bundleIdentifier": "com.fvrvz.edai",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -37,7 +40,7 @@
       "expo-status-bar",
       "expo-web-browser",
       "expo-asset",
-      "react-native-enriched-markdown"
+      "./plugins/withHighRefreshRate"
     ],
     "experiments": {
       "typedRoutes": true,
