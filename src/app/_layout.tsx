@@ -2,6 +2,8 @@ import React, { useEffect } from 'react';
 import { AppState, Platform, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import * as SystemUI from 'expo-system-ui';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { focusManager, QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { ListSkeleton, MetricGridSkeleton, SkeletonBox } from '@components/ui/Skeleton';
 import { AuthProvider, useAuth } from '@contexts/AuthContext';
@@ -58,6 +60,12 @@ function ThemedRoot() {
   const router = useRouter();
 
   useEffect(() => {
+    if (Platform.OS !== 'web') {
+      SystemUI.setBackgroundColorAsync(theme.bg).catch(() => {});
+    }
+  }, [theme.bg]);
+
+  useEffect(() => {
     return setupNotificationListeners({
       queryClient: qc,
       showToast,
@@ -66,10 +74,10 @@ function ThemedRoot() {
   }, [qc, router, showToast]);
 
   return (
-    <>
+    <View style={{ flex: 1, backgroundColor: theme.bg }}>
       <StatusBar style={theme.mode === 'dark' ? 'light' : 'dark'} />
       <RootNavigator />
-    </>
+    </View>
   );
 }
 
@@ -89,14 +97,16 @@ export default function RootLayout() {
   }, []);
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <ThemeProvider>
-        <ToastProvider>
-          <AuthProvider>
-            <ThemedRoot />
-          </AuthProvider>
-        </ToastProvider>
-      </ThemeProvider>
-    </QueryClientProvider>
+    <SafeAreaProvider>
+      <QueryClientProvider client={queryClient}>
+        <ThemeProvider>
+          <ToastProvider>
+            <AuthProvider>
+              <ThemedRoot />
+            </AuthProvider>
+          </ToastProvider>
+        </ThemeProvider>
+      </QueryClientProvider>
+    </SafeAreaProvider>
   );
 }

@@ -1,6 +1,6 @@
 {
   "name": "edai-desktop",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "EdAI Smart Campus & Study Companion Desktop",
   "main": "main.js",
   "private": true,

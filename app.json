@@ -2,11 +2,12 @@
   "expo": {
     "name": "edai",
     "slug": "edai",
-    "version": "1.0.4",
+    "version": "1.0.5",
     "orientation": "portrait",
     "icon": "./assets/expo.icon/Assets/default.png",
     "scheme": "edai",
     "userInterfaceStyle": "automatic",
+    "backgroundColor": "#FAF8F5",
     "ios": {
       "icon": "./assets/expo.icon/Assets/profile.png",
       "bundleIdentifier": "com.fvrvz.edai",
