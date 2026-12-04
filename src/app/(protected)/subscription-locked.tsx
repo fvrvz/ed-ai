@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
-import { Share, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@contexts/AuthContext';
 import { useToast } from '@contexts/ToastContext';
 import { api } from '@lib/api-client';
-import { EditorialCard, ScreenContainer, StatusBadge } from '@ui/Primitives';
+import { AppInput, EditorialCard, ScreenContainer, StatusBadge } from '@ui/Primitives';
 import { FadeInView } from '@ui/Motion';
 import { NativeActionButton } from '@ui/NativeControls';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@theme/tokens';
@@ -18,16 +18,87 @@ export default function SubscriptionLockedScreen() {
   const [downloading, setDownloading] = useState(false);
   const [requesting, setRequesting] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [selectedPlan, setSelectedPlan] = useState<'starter_yearly' | 'campus_yearly' | 'enterprise_yearly'>('campus_yearly');
+  const [upiIntent, setUpiIntent] = useState<{
+    referenceId: string;
+    upiId: string;
+    amountInr: number;
+    amountUsd: number;
+    upiUri: string;
+  } | null>(null);
+  const [utr, setUtr] = useState('');
+  const [submittingUtr, setSubmittingUtr] = useState(false);
 
   const daysLeft = institutionSubscription?.daysUntilDeletion ?? 60;
   const scheduledDate = institutionSubscription?.deletionScheduledAt
     ? new Date(institutionSubscription.deletionScheduledAt).toLocaleDateString()
     : 'within 60 days';
 
+  const handlePayPalCheckout = async () => {
+    setRequesting(true);
+    try {
+      const order = await api.createPayPalOrder(selectedPlan);
+      await WebBrowser.openBrowserAsync(order.approveUrl);
+      await refreshUser();
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'PayPal unavailable',
+        message: err instanceof Error ? err.message : 'Try UPI or contact support',
+      });
+    } finally {
+      setRequesting(false);
+    }
+  };
+
+  const handleUpiIntent = async () => {
+    setRequesting(true);
+    try {
+      const intent = await api.createUpiIntent(selectedPlan);
+      setUpiIntent(intent);
+      await Linking.openURL(intent.upiUri).catch(() => {});
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'UPI unavailable',
+        message: err instanceof Error ? err.message : 'Could not initialize UPI payment',
+      });
+    } finally {
+      setRequesting(false);
+    }
+  };
+
+  const handleSubmitUtr = async () => {
+    if (!upiIntent || utr.trim().length < 8) {
+      showToast({ type: 'error', title: 'Invalid UTR', message: 'Enter a valid 8+ character UPI UTR/Reference.' });
+      return;
+    }
+    setSubmittingUtr(true);
+    try {
+      const res = await api.submitUpiUtr({
+        referenceId: upiIntent.referenceId,
+        utrNumber: utr.trim(),
+        plan: selectedPlan,
+        amountUsd: upiIntent.amountUsd,
+      });
+      setUtr('');
+      setUpiIntent(null);
+      showToast({ type: 'success', title: 'UTR submitted', message: res.message });
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Submission failed',
+        message: err instanceof Error ? err.message : 'Unable to submit UTR',
+      });
+    } finally {
+      setSubmittingUtr(false);
+    }
+  };
+
   const handlePurchaseSubscription = async () => {
     setRequesting(true);
     try {
-      const res = await api.requestInstitutionSubscription({ plan: 'campus_yearly' });
+      const res = await api.requestInstitutionSubscription({ plan: selectedPlan });
       showToast({ type: 'success', title: 'Subscription request sent', message: res.message });
       await WebBrowser.openBrowserAsync('https://edai.byfaraaz.com/#pricing');
     } catch (err) {
@@ -114,10 +185,73 @@ export default function SubscriptionLockedScreen() {
       {isAdmin ? (
         <FadeInView delay={140}>
           <EditorialCard style={styles.card}>
-            <Text style={[styles.cardTitle, { color: theme.text }]}>Administrator Actions</Text>
+            <Text style={[styles.cardTitle, { color: theme.text }]}>Renew &amp; Pay Subscription</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.xs }}>
+              {(
+                [
+                  { id: 'starter_yearly', label: 'Starter ($199/yr)' },
+                  { id: 'campus_yearly', label: 'Campus ($499/yr)' },
+                  { id: 'enterprise_yearly', label: 'Enterprise ($1,299/yr)' },
+                ] as const
+              ).map((p) => {
+                const active = selectedPlan === p.id;
+                return (
+                  <Pressable
+                    key={p.id}
+                    onPress={() => {
+                      setSelectedPlan(p.id);
+                      setUpiIntent(null);
+                    }}
+                    style={{
+                      paddingHorizontal: 10,
+                      paddingVertical: 7,
+                      borderRadius: RADII.md,
+                      borderWidth: 1,
+                      borderColor: active ? theme.sage : theme.border,
+                      backgroundColor: active ? theme.sageSoft : theme.bgElevated,
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: active ? theme.sage : theme.text }}>
+                      {p.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
             <NativeActionButton
-              title={requesting ? 'Opening Plans…' : 'Purchase Yearly Subscription'}
+              title={requesting ? 'Opening Checkout…' : 'Pay with PayPal (Instant Activation)'}
               loading={requesting}
+              onPress={handlePayPalCheckout}
+            />
+            <NativeActionButton
+              title="Pay via Direct UPI (0% Fee)"
+              variant="secondary"
+              disabled={requesting}
+              onPress={handleUpiIntent}
+            />
+
+            {upiIntent ? (
+              <View style={{ padding: SPACING.md, borderRadius: RADII.md, backgroundColor: theme.bgElevated, gap: SPACING.sm }}>
+                <Text style={{ fontSize: 12.5, fontWeight: '700', color: theme.text }}>
+                  Pay ₹{upiIntent.amountInr} (${upiIntent.amountUsd}) to {upiIntent.upiId}
+                </Text>
+                <Text style={{ fontSize: 11.5, color: theme.textMuted }}>
+                  Ref: {upiIntent.referenceId}. After paying in your UPI app, enter the 12-digit UTR below:
+                </Text>
+                <AppInput placeholder="Enter UPI UTR / Transaction ID" value={utr} onChangeText={setUtr} />
+                <NativeActionButton
+                  title={submittingUtr ? 'Submitting UTR…' : 'Submit UTR for Verification'}
+                  loading={submittingUtr}
+                  onPress={handleSubmitUtr}
+                />
+              </View>
+            ) : null}
+
+            <NativeActionButton
+              title="Request Manual Invoice"
+              variant="secondary"
+              disabled={requesting}
               onPress={handlePurchaseSubscription}
             />
             <NativeActionButton
