@@ -281,6 +281,7 @@ export const api = {
         code: string;
         user_count: number;
         course_count: number;
+        total_paid?: number;
         is_active: number;
         subscription_status?: string;
         subscription_plan?: string;
@@ -290,6 +291,42 @@ export const api = {
         deletion_scheduled_at?: string | null;
       }>;
     }>('/api/clients'),
+  getClient: (clientId: string) =>
+    request<{
+      client: {
+        id: string;
+        name: string;
+        code: string;
+        is_active: number;
+        subscription_status: string;
+        subscription_plan: string;
+        trial_ends_at: string | null;
+        subscription_ends_at: string | null;
+        disabled_at: string | null;
+        deletion_scheduled_at: string | null;
+        created_at: string;
+      };
+      roleStats: Array<{ role: string; total: number }>;
+      courseCount: number;
+      payments: Array<{
+        id: string;
+        plan: string;
+        action: string;
+        amount: number;
+        currency: string;
+        payment_method: string;
+        payment_ref: string | null;
+        notes: string | null;
+        period_days: number;
+        recorded_by: string | null;
+        created_at: string;
+      }>;
+    }>(`/api/clients/${clientId}`),
+  updateClient: (clientId: string, payload: { name?: string; code?: string }) =>
+    request<{ ok: boolean }>(`/api/clients/${clientId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
   createClient: (payload: {
     name: string;
     code: string;
@@ -304,7 +341,16 @@ export const api = {
     }),
   updateClientSubscription: (
     clientId: string,
-    payload: { action: 'activate_yearly' | 'extend_trial' | 'disable'; plan?: string; days?: number },
+    payload: {
+      action: 'activate_yearly' | 'renew' | 'change_plan' | 'extend_trial' | 'disable' | 'reactivate';
+      plan?: string;
+      days?: number;
+      amount?: number;
+      currency?: string;
+      paymentMethod?: string;
+      paymentRef?: string;
+      notes?: string;
+    },
   ) =>
     request<{ ok: boolean; subscription: InstitutionSubscription }>(`/api/clients/${clientId}/subscription`, {
       method: 'PATCH',
@@ -325,6 +371,30 @@ export const api = {
     request<{ ok: boolean; message: string }>('/api/institution/subscription/request', {
       method: 'POST',
       body: JSON.stringify(payload || {}),
+    }),
+  createPayPalOrder: (plan: string) =>
+    request<{ orderId: string; approveUrl: string; amountUsd: number }>('/api/billing/paypal/create-order', {
+      method: 'POST',
+      body: JSON.stringify({ plan }),
+    }),
+  createUpiIntent: (plan: string) =>
+    request<{
+      configured: boolean;
+      planId: string;
+      referenceId: string;
+      upiId: string;
+      upiName: string;
+      amountUsd: number;
+      amountInr: number;
+      upiUri: string;
+    }>('/api/billing/upi/create-intent', {
+      method: 'POST',
+      body: JSON.stringify({ plan }),
+    }),
+  submitUpiUtr: (payload: { referenceId: string; utrNumber: string; plan: string; amountUsd?: number }) =>
+    request<{ ok: boolean; message: string }>('/api/billing/upi/submit-utr', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
   exportInstitutionData: () => request<Record<string, unknown>>('/api/institution/export'),
 
