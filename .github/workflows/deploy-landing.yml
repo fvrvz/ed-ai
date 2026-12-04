@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - 'landing/**'
+      - 'src/**'
+      - 'app.json'
+      - 'package.json'
       - '.github/workflows/deploy-landing.yml'
   workflow_dispatch:
 
@@ -20,9 +23,6 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: landing
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -31,17 +31,23 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: landing/package-lock.json
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Install & Build Ember Landing Page
+        working-directory: landing
+        run: |
+          npm ci
+          npm run lint:types && npm run lint:hbs
+          npm run build
 
-      - name: Typecheck & Lint
-        run: npm run lint:types && npm run lint:hbs
-
-      - name: Build Ember Landing Page
-        run: npm run build
+      - name: Install & Export Expo Web App (/app)
+        env:
+          EXPO_PUBLIC_API_URL: https://edai-api.codefaraaz.workers.dev
+        run: |
+          npm ci --prefer-offline
+          npx expo export --platform web
+          mkdir -p landing/dist/app
+          cp -R dist/* landing/dist/app/
+          cp landing/dist/app/index.html landing/dist/app/404.html
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
