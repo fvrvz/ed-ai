@@ -4,6 +4,12 @@ import type { AppVariables, AuthUser, Env, UserRole } from './types';
 import { hashPassword, signJwt, verifyJwt, verifyPassword } from './lib/crypto';
 import { deleteStorageObject, getStorageObject, putStorageObject } from './lib/storage';
 import { sendEdaiEmail } from './lib/email';
+import {
+  fetchLiveEdaiPlans,
+  getEdaiHostedCheckoutUrl,
+  verifyBillingWebhookSignature,
+  type EdaiBillingWebhookPayload,
+} from './lib/billing-sdk';
 import { sendExpoPush } from './lib/push';
 import { callServerLlm, embedTexts, searchCourseVectors, type RagCitation } from './lib/rag';
 import {
@@ -260,6 +266,81 @@ app.post('/api/auth/reset-password', async (c) => {
   return c.json({ ok: true });
 });
 
+app.get('/api/billing/plans', async (c) => {
+  try {
+    const data = await fetchLiveEdaiPlans(c.env.PAY_API_URL);
+    return c.json(data);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unable to fetch live plans';
+    return c.json({ error: message }, 502);
+  }
+});
+
+app.post('/api/webhooks/billing', async (c) => {
+  const rawBody = await c.req.text();
+  if (c.env.BILLING_WEBHOOK_SECRET) {
+    const valid = await verifyBillingWebhookSignature(
+      rawBody,
+      c.req.header('X-Billing-Signature'),
+      c.env.BILLING_WEBHOOK_SECRET,
+    );
+    if (!valid) return c.json({ error: 'Invalid webhook signature' }, 401);
+  }
+
+  let payload: EdaiBillingWebhookPayload;
+  try {
+    payload = JSON.parse(rawBody) as EdaiBillingWebhookPayload;
+  } catch {
+    return c.json({ error: 'Invalid JSON payload' }, 400);
+  }
+
+  if (payload.appId !== 'edai' || !payload.tenantId) {
+    return c.json({ ok: true, ignored: true });
+  }
+
+  if (
+    payload.event === 'payment.completed' ||
+    payload.event === 'subscription.renewed' ||
+    payload.event === 'subscription.updated'
+  ) {
+    const nextStatus = payload.status === 'suspended' ? 'disabled' : 'active';
+    const isActive = nextStatus === 'active' ? 1 : 0;
+    await c.env.DB.prepare(
+      `UPDATE clients
+       SET is_active = ?,
+           subscription_status = ?,
+           subscription_plan = COALESCE(?, subscription_plan),
+           subscription_ends_at = COALESCE(?, subscription_ends_at),
+           disabled_at = CASE WHEN ? = 1 THEN NULL ELSE COALESCE(disabled_at, datetime('now')) END,
+           deletion_scheduled_at = CASE WHEN ? = 1 THEN NULL ELSE deletion_scheduled_at END
+       WHERE id = ?`,
+    )
+      .bind(
+        isActive,
+        nextStatus,
+        payload.planCode ?? null,
+        payload.endsAt ?? null,
+        isActive,
+        isActive,
+        payload.tenantId,
+      )
+      .run();
+  } else if (payload.event === 'subscription.expired') {
+    await c.env.DB.prepare(
+      `UPDATE clients
+       SET is_active = 0,
+           subscription_status = 'expired',
+           disabled_at = COALESCE(disabled_at, datetime('now')),
+           deletion_scheduled_at = COALESCE(deletion_scheduled_at, datetime('now', '+60 days'))
+       WHERE id = ?`,
+    )
+      .bind(payload.tenantId)
+      .run();
+  }
+
+  return c.json({ ok: true });
+});
+
 // ---------------------------------------------------------------------------
 // Auth Middleware for all remaining /api/* routes
 // ---------------------------------------------------------------------------
@@ -270,7 +351,9 @@ app.use('/api/*', async (c, next) => {
     c.req.path.startsWith('/api/auth/register') ||
     c.req.path.startsWith('/api/auth/forgot-password') ||
     c.req.path.startsWith('/api/auth/reset-password') ||
-    c.req.path.startsWith('/api/avatars/')
+    c.req.path.startsWith('/api/avatars/') ||
+    c.req.path === '/api/billing/plans' ||
+    c.req.path === '/api/webhooks/billing'
   ) {
     return next();
   }
@@ -641,7 +724,10 @@ app.get('/api/institution/subscription', async (c) => {
   if (!targetClientId) return c.json({ error: 'clientId required' }, 400);
   const subscription = await syncAndGetInstitutionSubscription(c.env.DB, targetClientId);
   if (!subscription) return c.json({ error: 'Institution not found' }, 404);
-  return c.json({ subscription });
+  return c.json({
+    subscription,
+    hostedCheckoutUrl: getEdaiHostedCheckoutUrl(targetClientId, c.env.PAY_APP_URL),
+  });
 });
 
 app.post('/api/institution/subscription/request', async (c) => {

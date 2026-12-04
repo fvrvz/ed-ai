@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
 import { useToast } from '@contexts/ToastContext';
 import { api } from '@lib/api-client';
+import { getPlanPolicy } from '@lib/plan-policies';
 import { AppInput, EditorialCard, ScreenContainer, StatusBadge } from '@ui/Primitives';
 import { FadeInView, triggerLayoutTransition } from '@ui/Motion';
 import { NativeActionButton } from '@ui/NativeControls';
@@ -11,6 +12,7 @@ import { ListSkeleton, MetricGridSkeleton } from '@ui/Skeleton';
 import { MetricTile } from '@components/dashboard/MetricTile';
 import { VerticalBarChartCard } from '@components/analytics/VerticalBarChartCard';
 import { LineAreaChartCard } from '@components/analytics/LineAreaChartCard';
+import { ClientManageModal } from '@components/super-admin/ClientManageModal';
 import { UserMenuButton } from '@components/navigation/UserMenuButton';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@theme/tokens';
 
@@ -26,33 +28,9 @@ export default function SuperAdminHomeScreen() {
   const [adminFirstName, setAdminFirstName] = useState('');
   const [creating, setCreating] = useState(false);
   const [adminCreds, setAdminCreds] = useState<{ email: string; password: string } | null>(null);
-  const [updatingSubId, setUpdatingSubId] = useState<string | null>(null);
-
-  const handleToggleSubscription = async (
-    clientId: string,
-    action: 'activate_yearly' | 'disable',
-  ) => {
-    setUpdatingSubId(clientId);
-    try {
-      await api.updateClientSubscription(clientId, {
-        action,
-        plan: action === 'activate_yearly' ? 'campus_yearly' : undefined,
-      });
-      queryClient.invalidateQueries({ queryKey: ['clients'] });
-      showToast({
-        type: 'success',
-        title: action === 'activate_yearly' ? 'Yearly subscription activated' : 'Institution disabled',
-      });
-    } catch (err) {
-      showToast({
-        type: 'error',
-        title: 'Update failed',
-        message: err instanceof Error ? err.message : 'Unable to update subscription',
-      });
-    } finally {
-      setUpdatingSubId(null);
-    }
-  };
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'trial' | 'disabled'>('all');
+  const [managingClientId, setManagingClientId] = useState<string | null>(null);
 
   const clientsQuery = useQuery({
     queryKey: ['clients'],
@@ -60,6 +38,16 @@ export default function SuperAdminHomeScreen() {
   });
 
   const clients = clientsQuery.data?.clients || [];
+  const filteredClients = clients.filter((c) => {
+    const q = search.trim().toLowerCase();
+    const matchesSearch =
+      !q || c.name.toLowerCase().includes(q) || c.code.toLowerCase().includes(q);
+    if (!matchesSearch) return false;
+    if (statusFilter === 'active') return Boolean(c.is_active) && c.subscription_status === 'active';
+    if (statusFilter === 'trial') return Boolean(c.is_active) && c.subscription_status === 'trial';
+    if (statusFilter === 'disabled') return !c.is_active || c.subscription_status === 'disabled' || c.subscription_status === 'expired';
+    return true;
+  });
   const totalMembers = clients.reduce((sum, c) => sum + (c.user_count || 0), 0);
   const totalCourses = clients.reduce((sum, c) => sum + (c.course_count || 0), 0);
   const activeCount = clients.filter((c) => c.is_active).length;
@@ -237,48 +225,93 @@ export default function SuperAdminHomeScreen() {
       {clientsQuery.isLoading ? (
         <ListSkeleton rows={3} />
       ) : (
+        <>
+          <AppInput
+            placeholder="Search institutions by name or code..."
+            value={search}
+            onChangeText={setSearch}
+          />
+
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.xs }}>
+          {(['all', 'active', 'trial', 'disabled'] as const).map((f) => {
+            const active = statusFilter === f;
+            return (
+              <Pressable
+                key={f}
+                onPress={() => setStatusFilter(f)}
+                style={{
+                  paddingHorizontal: 12,
+                  paddingVertical: 6,
+                  borderRadius: RADII.pill,
+                  backgroundColor: active ? theme.sageSoft : theme.bgElevated,
+                  borderWidth: 1,
+                  borderColor: active ? theme.sage : theme.border,
+                }}
+              >
+                <Text style={{ fontSize: 11.5, fontWeight: '700', color: active ? theme.sage : theme.textMuted }}>
+                  {f === 'all' ? `All (${clients.length})` : f === 'disabled' ? 'Expired / Disabled' : f.toUpperCase()}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
         <EditorialCard style={styles.listCard}>
-          {clients.map((c, idx) => (
-            <View
-              key={c.id}
-              style={[
-                styles.listRow,
-                idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border },
-              ]}
-            >
-              <View style={[styles.instIcon, { backgroundColor: theme.sageSoft }]}>
-                <Text style={[styles.instInitial, { color: theme.sage }]}>
-                  {(c.name?.[0] || 'I').toUpperCase()}
-                </Text>
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.clientName, { color: theme.text }]}>{c.name}</Text>
-                <Text style={[styles.clientMeta, { color: theme.textMuted, fontFamily: TYPOGRAPHY.mono }]}>
-                  {c.code} · {c.user_count} members · {c.course_count} courses
-                </Text>
-                <Text style={[styles.clientMeta, { color: theme.textMuted }]}>
-                  Plan: {c.subscription_status === 'active' ? 'Yearly Active' : c.subscription_status === 'trial' ? '14-Day Trial' : 'Expired / Disabled'}
-                </Text>
-              </View>
-              <View style={{ alignItems: 'flex-end', gap: 6 }}>
-                <StatusBadge
-                  label={c.is_active ? (c.subscription_status === 'trial' ? 'Trial' : 'Active') : 'Disabled'}
-                  tone={c.is_active ? 'sage' : 'terracotta'}
-                />
-                <Pressable
-                  disabled={updatingSubId === c.id}
-                  onPress={() => handleToggleSubscription(c.id, c.is_active ? 'disable' : 'activate_yearly')}
-                  hitSlop={6}
-                >
-                  <Text style={{ fontSize: 11, fontWeight: '700', color: c.is_active ? theme.terracotta : theme.sage }}>
-                    {updatingSubId === c.id ? 'Updating…' : c.is_active ? 'Disable' : 'Activate Yearly'}
-                  </Text>
-                </Pressable>
-              </View>
+          {filteredClients.length === 0 ? (
+            <View style={{ padding: SPACING.lg, alignItems: 'center' }}>
+              <Text style={{ color: theme.textMuted, fontSize: 13 }}>No matching institutions found.</Text>
             </View>
-          ))}
+          ) : (
+            filteredClients.map((c, idx) => {
+              const policy = getPlanPolicy(c.subscription_plan);
+              const expDate =
+                c.subscription_status === 'trial' ? c.trial_ends_at : c.subscription_ends_at;
+              return (
+                <Pressable
+                  key={c.id}
+                  onPress={() => setManagingClientId(c.id)}
+                  style={[
+                    styles.listRow,
+                    idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border },
+                  ]}
+                >
+                  <View style={[styles.instIcon, { backgroundColor: theme.sageSoft }]}>
+                    <Text style={[styles.instInitial, { color: theme.sage }]}>
+                      {(c.name?.[0] || 'I').toUpperCase()}
+                    </Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.clientName, { color: theme.text }]}>{c.name}</Text>
+                    <Text style={[styles.clientMeta, { color: theme.textMuted, fontFamily: TYPOGRAPHY.mono }]}>
+                      {c.code} · {c.user_count} members · {c.course_count} courses
+                    </Text>
+                    <Text style={[styles.clientMeta, { color: theme.textMuted }]}>
+                      {policy.label}
+                      {expDate ? ` · Ends ${expDate.slice(0, 10)}` : ''}
+                      {(c.total_paid ?? 0) > 0 ? ` · $${c.total_paid} paid` : ''}
+                    </Text>
+                  </View>
+                  <View style={{ alignItems: 'flex-end', gap: 6 }}>
+                    <StatusBadge
+                      label={c.is_active ? (c.subscription_status === 'trial' ? 'Trial' : 'Active') : 'Disabled'}
+                      tone={c.is_active ? 'sage' : 'terracotta'}
+                    />
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: theme.sage }}>
+                      Manage ›
+                    </Text>
+                  </View>
+                </Pressable>
+              );
+            })
+          )}
         </EditorialCard>
+        </>
       )}
+      <ClientManageModal
+        clientId={managingClientId}
+        visible={Boolean(managingClientId)}
+        onClose={() => setManagingClientId(null)}
+      />
     </ScreenContainer>
   );
 }
