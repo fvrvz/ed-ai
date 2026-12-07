@@ -5,8 +5,10 @@ import { hashPassword, signJwt, verifyJwt, verifyPassword } from './lib/crypto';
 import { deleteStorageObject, getStorageObject, putStorageObject } from './lib/storage';
 import { sendEdaiEmail } from './lib/email';
 import {
+  EdaiBillingClient,
   fetchLiveEdaiPlans,
   getEdaiHostedCheckoutUrl,
+  readBillingSecret,
   verifyBillingWebhookSignature,
   type EdaiBillingWebhookPayload,
 } from './lib/billing-sdk';
@@ -370,6 +372,7 @@ app.use('/api/*', async (c, next) => {
     c.req.path === '/api/auth/me' ||
     c.req.path === '/api/auth/change-password' ||
     c.req.path.startsWith('/api/institution/subscription') ||
+    c.req.path.startsWith('/api/billing/') ||
     c.req.path === '/api/institution/export';
 
   if (user.role !== 'super_admin' && user.clientId && !allowWhenDisabled) {
@@ -708,7 +711,94 @@ app.patch('/api/clients/:id/subscription', async (c) => {
   }
 
   const subscription = await syncAndGetInstitutionSubscription(c.env.DB, clientId);
+
+  const adminKey = await readBillingSecret(c.env.BILLING_ADMIN_KEY);
+  if (adminKey && subscription) {
+    const sdk = new EdaiBillingClient({ baseUrl: c.env.PAY_API_URL, adminKey });
+    const days =
+      body.action === 'extend_trial' ? Math.max(1, Math.min(90, body.days || 14)) : 365;
+    await sdk
+      .adminRenewSubscription({
+        tenantId: clientId,
+        planCode: subscription.subscriptionPlan || 'campus_yearly',
+        durationDays: days,
+        status: body.action === 'disable' ? 'suspended' : 'active',
+        notes: `Synced from EdAI super-admin (${body.action})`,
+      })
+      .catch(() => {});
+  }
+
   return c.json({ ok: true, subscription });
+});
+
+app.post('/api/billing/paypal/create', async (c) => {
+  const user = c.get('user');
+  if (!['admin', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
+  const body = await c.req.json<{ planCode?: string; clientId?: string; redirectUrl?: string }>();
+  const tenantId = user.role === 'super_admin' ? body.clientId || user.clientId : user.clientId;
+  if (!tenantId) return c.json({ error: 'clientId required' }, 400);
+  try {
+    const sdk = new EdaiBillingClient({ baseUrl: c.env.PAY_API_URL });
+    const result = await sdk.createPayPalCheckout({
+      tenantId,
+      planCode: body.planCode || 'campus_yearly',
+      redirectUrl: body.redirectUrl,
+    });
+    return c.json(result);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unable to create PayPal checkout';
+    return c.json({ error: message }, 502);
+  }
+});
+
+app.post('/api/billing/paypal/capture', async (c) => {
+  const user = c.get('user');
+  if (!['admin', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
+  const body = await c.req.json<{ orderId?: string }>();
+  if (!body.orderId) return c.json({ error: 'orderId is required' }, 400);
+  try {
+    const sdk = new EdaiBillingClient({ baseUrl: c.env.PAY_API_URL });
+    return c.json(await sdk.capturePayPalOrder(body.orderId));
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unable to capture PayPal order';
+    return c.json({ error: message }, 502);
+  }
+});
+
+app.post('/api/billing/upi/intent', async (c) => {
+  const user = c.get('user');
+  if (!['admin', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
+  const body = await c.req.json<{ planCode?: string; clientId?: string }>();
+  const tenantId = user.role === 'super_admin' ? body.clientId || user.clientId : user.clientId;
+  if (!tenantId) return c.json({ error: 'clientId required' }, 400);
+  try {
+    const sdk = new EdaiBillingClient({ baseUrl: c.env.PAY_API_URL });
+    return c.json(
+      await sdk.createUpiIntent({
+        tenantId,
+        planCode: body.planCode || 'campus_yearly',
+      }),
+    );
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unable to create UPI intent';
+    return c.json({ error: message }, 502);
+  }
+});
+
+app.post('/api/billing/upi/submit-utr', async (c) => {
+  const user = c.get('user');
+  if (!['admin', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
+  const body = await c.req.json<{ referenceId?: string; utrNumber?: string }>();
+  if (!body.referenceId || !body.utrNumber) {
+    return c.json({ error: 'referenceId and utrNumber are required' }, 400);
+  }
+  try {
+    const sdk = new EdaiBillingClient({ baseUrl: c.env.PAY_API_URL });
+    return c.json(await sdk.submitUpiUtr(body.referenceId, body.utrNumber));
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unable to submit UTR';
+    return c.json({ error: message }, 502);
+  }
 });
 
 app.post('/api/clients/lifecycle/run', async (c) => {
