@@ -8,6 +8,9 @@
     "scheme": "edai",
     "userInterfaceStyle": "automatic",
     "backgroundColor": "#FAF8F5",
+    "web": {
+      "favicon": "./assets/expo.icon/Assets/default.png"
+    },
     "ios": {
       "icon": "./assets/expo.icon/Assets/profile.png",
       "bundleIdentifier": "com.fvrvz.edai",
