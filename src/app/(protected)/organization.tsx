@@ -112,7 +112,7 @@ export default function OrganizationScreen() {
   };
 
   return (
-    <ScreenContainer keyboardAware>
+    <ScreenContainer keyboardAware maxWidth={1020}>
       <ScreenHeader
         title="Organization & Heads"
         subtitle="Structure classes, departments, and delegated permissions"

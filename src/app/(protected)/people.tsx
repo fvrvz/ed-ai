@@ -135,7 +135,7 @@ export default function PeopleDirectoryScreen() {
   const users = usersQuery.data?.users || [];
 
   return (
-    <ScreenContainer keyboardAware>
+    <ScreenContainer keyboardAware maxWidth={1020}>
       <ScreenHeader
         title={canManageInstitution ? 'People & Onboarding' : 'Students'}
         subtitle={

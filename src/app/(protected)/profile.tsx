@@ -123,7 +123,7 @@ export default function ProfileScreen() {
   const initials = (firstName?.[0] || profile?.firstName?.[0] || 'E').toUpperCase();
 
   return (
-    <ScreenContainer keyboardAware>
+    <ScreenContainer keyboardAware maxWidth={860}>
       <ScreenHeader title="Profile" subtitle="Personal information and photo" />
 
       {profileQuery.isLoading ? (

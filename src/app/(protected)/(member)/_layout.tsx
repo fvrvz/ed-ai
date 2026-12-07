@@ -5,22 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@theme/tokens';
-import {
-  ResponsiveWebShell,
-  useIsDesktopWeb,
-  type WebNavItem,
-} from '@components/layout/ResponsiveWebShell';
-
-const MEMBER_NAV: WebNavItem[] = [
-  { label: 'Overview', href: '/(protected)/(member)', matchPath: '/', icon: 'grid-outline' },
-  { label: 'Courses', href: '/(protected)/(member)/courses', matchPath: '/courses', icon: 'book-outline' },
-  { label: 'Campus', href: '/(protected)/(member)/campus', matchPath: '/campus', icon: 'calendar-outline' },
-];
-
-const MEMBER_SECONDARY: WebNavItem[] = [
-  { label: 'Settings', href: '/(protected)/settings', matchPath: '/settings', icon: 'settings-outline' },
-  { label: 'Profile', href: '/(protected)/profile', matchPath: '/profile', icon: 'person-circle-outline' },
-];
+import { useIsDesktopWeb } from '@components/layout/ResponsiveWebShell';
 
 export default function MemberTabsLayout() {
   const theme = useTheme();
@@ -29,8 +14,7 @@ export default function MemberTabsLayout() {
   const bottomPad = Platform.OS === 'ios' ? Math.max(insets.bottom - 2, 10) : 10;
 
   return (
-    <ResponsiveWebShell navItems={MEMBER_NAV} secondaryItems={MEMBER_SECONDARY}>
-      <Tabs
+    <Tabs
       screenListeners={{
         tabPress: () => {
           if (Platform.OS !== 'web') {
@@ -83,6 +67,5 @@ export default function MemberTabsLayout() {
         }}
       />
       </Tabs>
-    </ResponsiveWebShell>
   );
 }

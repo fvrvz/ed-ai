@@ -8,6 +8,7 @@ import { EditorialCard, ScreenContainer, SectionHeading } from '@ui/Primitives';
 import { NativeSegmentedTabs } from '@ui/NativeControls';
 import { ListSkeleton } from '@ui/Skeleton';
 import { UserMenuButton } from '@components/navigation/UserMenuButton';
+import { useIsDesktopWeb } from '@components/layout/ResponsiveWebShell';
 import { AttendanceRow } from '@components/campus/AttendanceRow';
 import { LeaveFormCard } from '@components/campus/LeaveFormCard';
 import { LeaveRequestCard } from '@components/campus/LeaveRequestCard';
@@ -25,6 +26,7 @@ export const CampusScreen: React.FC = () => {
   const { isAdmin, isTeacher, isSuperAdmin } = useAuth();
   const { showToast } = useToast();
   const theme = useTheme();
+  const isDesktopWeb = useIsDesktopWeb();
   const queryClient = useQueryClient();
   const isStaff = isAdmin || isTeacher || isSuperAdmin;
   const [section, setSection] = useState<CampusTab>('leaves');
@@ -84,7 +86,7 @@ export const CampusScreen: React.FC = () => {
             }
           />
         </View>
-        <UserMenuButton />
+        {!isDesktopWeb ? <UserMenuButton /> : null}
       </View>
 
       <NativeSegmentedTabs
@@ -95,48 +97,58 @@ export const CampusScreen: React.FC = () => {
       />
 
       {section === 'leaves' ? (
-        <>
-          {!isStaff ? <LeaveFormCard onSubmitLeave={handleSubmitLeave} /> : null}
-          {leavesQuery.isLoading ? (
-            <ListSkeleton rows={3} />
-          ) : leaves.length === 0 ? (
-            <EditorialCard>
-              <Text style={[styles.empty, { color: theme.textMuted }]}>
-                No leave requests found.
-              </Text>
-            </EditorialCard>
-          ) : (
-            <>
-              {leaves.map((lv) => (
-                <LeaveRequestCard
-                  key={lv.id}
-                  leave={lv}
-                  isStaff={isStaff}
-                  onReview={handleReviewLeave}
-                />
-              ))}
-            </>
-          )}
-        </>
+        <View style={isDesktopWeb && !isStaff ? { flexDirection: 'row', gap: SPACING.lg, alignItems: 'flex-start' } : { gap: SPACING.md }}>
+          {!isStaff ? (
+            <View style={isDesktopWeb ? { width: 380 } : undefined}>
+              <LeaveFormCard onSubmitLeave={handleSubmitLeave} />
+            </View>
+          ) : null}
+          <View style={isDesktopWeb ? { flex: 1, gap: SPACING.md } : { gap: SPACING.md }}>
+            {leavesQuery.isLoading ? (
+              <ListSkeleton rows={3} />
+            ) : leaves.length === 0 ? (
+              <EditorialCard>
+                <Text style={[styles.empty, { color: theme.textMuted }]}>
+                  No leave requests found.
+                </Text>
+              </EditorialCard>
+            ) : (
+              <>
+                {leaves.map((lv) => (
+                  <LeaveRequestCard
+                    key={lv.id}
+                    leave={lv}
+                    isStaff={isStaff}
+                    onReview={handleReviewLeave}
+                  />
+                ))}
+              </>
+            )}
+          </View>
+        </View>
       ) : (
-        <>
-          <QrAttendanceCard isStaff={isStaff} />
-          {attendanceQuery.isLoading ? (
-            <ListSkeleton rows={4} />
-          ) : records.length === 0 ? (
-            <EditorialCard>
-              <Text style={[styles.empty, { color: theme.textMuted }]}>
-                No attendance records yet.
-              </Text>
-            </EditorialCard>
-          ) : (
-            <>
-              {records.map((rec) => (
-                <AttendanceRow key={rec.id} record={rec} />
-              ))}
-            </>
-          )}
-        </>
+        <View style={isDesktopWeb ? { flexDirection: 'row', gap: SPACING.lg, alignItems: 'flex-start' } : { gap: SPACING.md }}>
+          <View style={isDesktopWeb ? { width: 380 } : undefined}>
+            <QrAttendanceCard isStaff={isStaff} />
+          </View>
+          <View style={isDesktopWeb ? { flex: 1, gap: SPACING.md } : { gap: SPACING.md }}>
+            {attendanceQuery.isLoading ? (
+              <ListSkeleton rows={4} />
+            ) : records.length === 0 ? (
+              <EditorialCard>
+                <Text style={[styles.empty, { color: theme.textMuted }]}>
+                  No attendance records yet.
+                </Text>
+              </EditorialCard>
+            ) : (
+              <>
+                {records.map((rec) => (
+                  <AttendanceRow key={rec.id} record={rec} />
+                ))}
+              </>
+            )}
+          </View>
+        </View>
       )}
     </ScreenContainer>
   );

@@ -129,6 +129,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.md,
   },
   card: {
+    width: '100%',
+    maxWidth: 440,
+    alignSelf: 'center',
     gap: SPACING.sm,
   },
   row: {

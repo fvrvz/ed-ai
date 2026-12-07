@@ -1,5 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { useIsDesktopWeb } from '@components/layout/ResponsiveWebShell';
 import { RADII, SPACING, useTheme } from '@theme/tokens';
 import { AppButton } from '@ui/Primitives';
 import {
@@ -75,11 +76,13 @@ export function NativeSegmentedTabs<T extends string>({
   onChange,
 }: NativeSegmentedTabsProps<T>) {
   const theme = useTheme();
+  const isDesktopWeb = useIsDesktopWeb();
 
   return (
     <View
       style={[
         styles.segmentTrack,
+        isDesktopWeb && { alignSelf: 'flex-start' },
         { backgroundColor: theme.bgElevated, borderColor: theme.border },
       ]}
     >
@@ -91,6 +94,7 @@ export function NativeSegmentedTabs<T extends string>({
             onPress={() => onChange(opt.value)}
             style={({ pressed }) => [
               styles.segmentItem,
+              isDesktopWeb && { flex: undefined, paddingHorizontal: 18 },
               active && { backgroundColor: theme.card, borderColor: theme.border },
               pressed && !active && { opacity: 0.75 },
             ]}

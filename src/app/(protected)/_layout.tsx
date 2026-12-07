@@ -2,6 +2,7 @@ import React from 'react';
 import { Platform } from 'react-native';
 import { Stack } from 'expo-router';
 import { useAuth } from '@contexts/AuthContext';
+import { RoleResponsiveWebShell } from '@components/layout/ResponsiveWebShell';
 import { useTheme } from '@theme/tokens';
 
 export default function ProtectedLayout() {
@@ -11,16 +12,17 @@ export default function ProtectedLayout() {
   const subLocked = !mustReset && isSubscriptionLocked;
 
   return (
-    <Stack
-      screenOptions={{
-        headerShown: false,
-        contentStyle: { backgroundColor: theme.bg },
-        animation: Platform.OS === 'ios' ? 'default' : 'ios_from_right',
-        animationDuration: 220,
-        gestureEnabled: true,
-        fullScreenGestureEnabled: true,
-      }}
-    >
+    <RoleResponsiveWebShell>
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: theme.bg },
+          animation: Platform.OS === 'ios' ? 'default' : 'ios_from_right',
+          animationDuration: 220,
+          gestureEnabled: true,
+          fullScreenGestureEnabled: true,
+        }}
+      >
       <Stack.Protected guard={mustReset}>
         <Stack.Screen name="reset-password" />
       </Stack.Protected>
@@ -54,6 +56,7 @@ export default function ProtectedLayout() {
       <Stack.Protected guard={!mustReset && !subLocked && (isAdmin || isTeacher || isSuperAdmin)}>
         <Stack.Screen name="audit-logs" />
       </Stack.Protected>
-    </Stack>
+      </Stack>
+    </RoleResponsiveWebShell>
   );
 }

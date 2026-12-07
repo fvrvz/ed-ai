@@ -8,6 +8,7 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
+import { useIsDesktopWeb } from '@components/layout/ResponsiveWebShell';
 import { RADII, SPACING, useTheme } from '@theme/tokens';
 
 export function SkeletonBox({
@@ -56,10 +57,11 @@ export function SkeletonBox({
 }
 
 export function MetricGridSkeleton() {
+  const isDesktopWeb = useIsDesktopWeb();
   return (
     <View style={styles.grid}>
       {[0, 1, 2, 3].map((i) => (
-        <View key={i} style={styles.tile}>
+        <View key={i} style={[styles.tile, isDesktopWeb && { flexBasis: '22%', minWidth: 200 }]}>
           <SkeletonBox width={36} height={36} radius={RADII.sm} />
           <SkeletonBox width="55%" height={26} radius={RADII.sm} />
           <SkeletonBox width="70%" height={12} radius={RADII.sm} />

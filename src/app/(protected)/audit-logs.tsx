@@ -25,7 +25,7 @@ export default function AuditLogsScreen() {
   const logs = data?.logs || [];
 
   return (
-    <ScreenContainer>
+    <ScreenContainer maxWidth={1020}>
       <ScreenHeader
         title="Audit History"
         subtitle="Critical changes across members, courses, and organization"

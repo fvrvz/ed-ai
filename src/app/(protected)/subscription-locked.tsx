@@ -146,7 +146,7 @@ export default function SubscriptionLockedScreen() {
   };
 
   return (
-    <ScreenContainer>
+    <ScreenContainer maxWidth={680}>
       <FadeInView delay={40}>
         <View style={[styles.heroCard, { backgroundColor: theme.mode === 'dark' ? '#1E2433' : '#0F172A' }]}>
           <View style={styles.heroPill}>

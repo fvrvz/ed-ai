@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
+import { useIsDesktopWeb } from '@components/layout/ResponsiveWebShell';
 import { cardShadow, RADII, SPACING, TYPOGRAPHY, useTheme } from '@theme/tokens';
 
 export const ScreenContainer: React.FC<{
@@ -22,13 +23,23 @@ export const ScreenContainer: React.FC<{
   scroll?: boolean;
   keyboardAware?: boolean;
   safeBottom?: boolean;
+  maxWidth?: number;
   style?: ViewStyle;
-}> = ({ children, scroll = true, keyboardAware = false, safeBottom = true, style }) => {
+}> = ({ children, scroll = true, keyboardAware = false, safeBottom = true, maxWidth, style }) => {
   const theme = useTheme();
+  const isDesktopWeb = useIsDesktopWeb();
+
+  const desktopPadding: ViewStyle | undefined = isDesktopWeb
+    ? { paddingHorizontal: 28, paddingTop: 24, paddingBottom: 40 }
+    : undefined;
+  const maxWidthStyle: ViewStyle | undefined =
+    isDesktopWeb && maxWidth
+      ? { maxWidth, width: '100%', alignSelf: 'center' }
+      : undefined;
 
   const inner = scroll ? (
     <ScrollView
-      contentContainerStyle={[styles.scrollContent, style]}
+      contentContainerStyle={[styles.scrollContent, desktopPadding, maxWidthStyle, style]}
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets
       showsVerticalScrollIndicator={false}
@@ -36,7 +47,9 @@ export const ScreenContainer: React.FC<{
       {children}
     </ScrollView>
   ) : (
-    <View style={[styles.flex, style]}>{children}</View>
+    <View style={[styles.flex, isDesktopWeb && { paddingHorizontal: 28, paddingTop: 20 }, maxWidthStyle, style]}>
+      {children}
+    </View>
   );
 
   return (
