@@ -1,5 +1,7 @@
+import { eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
+import { clients, getDb } from './db';
 import type { AppVariables, AuthUser, Env, UserRole } from './types';
 import { hashPassword, signJwt, verifyJwt, verifyPassword } from './lib/crypto';
 import { deleteStorageObject, getStorageObject, putStorageObject } from './lib/storage';
@@ -298,6 +300,7 @@ app.post('/api/webhooks/billing', async (c) => {
     return c.json({ ok: true, ignored: true });
   }
 
+  const db = getDb(c.env.DB);
   if (
     payload.event === 'payment.completed' ||
     payload.event === 'subscription.renewed' ||
@@ -305,37 +308,29 @@ app.post('/api/webhooks/billing', async (c) => {
   ) {
     const nextStatus = payload.status === 'suspended' ? 'disabled' : 'active';
     const isActive = nextStatus === 'active' ? 1 : 0;
-    await c.env.DB.prepare(
-      `UPDATE clients
-       SET is_active = ?,
-           subscription_status = ?,
-           subscription_plan = COALESCE(?, subscription_plan),
-           subscription_ends_at = COALESCE(?, subscription_ends_at),
-           disabled_at = CASE WHEN ? = 1 THEN NULL ELSE COALESCE(disabled_at, datetime('now')) END,
-           deletion_scheduled_at = CASE WHEN ? = 1 THEN NULL ELSE deletion_scheduled_at END
-       WHERE id = ?`,
-    )
-      .bind(
+    await db
+      .update(clients)
+      .set({
         isActive,
-        nextStatus,
-        payload.planCode ?? null,
-        payload.endsAt ?? null,
-        isActive,
-        isActive,
-        payload.tenantId,
-      )
-      .run();
+        subscriptionStatus: nextStatus,
+        ...(payload.planCode ? { subscriptionPlan: payload.planCode } : {}),
+        ...(payload.endsAt ? { subscriptionEndsAt: payload.endsAt } : {}),
+        disabledAt: isActive === 1 ? null : sql`COALESCE(${clients.disabledAt}, datetime('now'))`,
+        ...(isActive === 1 ? { deletionScheduledAt: null } : {}),
+        updatedAt: sql`datetime('now')`,
+      })
+      .where(eq(clients.id, payload.tenantId));
   } else if (payload.event === 'subscription.expired') {
-    await c.env.DB.prepare(
-      `UPDATE clients
-       SET is_active = 0,
-           subscription_status = 'expired',
-           disabled_at = COALESCE(disabled_at, datetime('now')),
-           deletion_scheduled_at = COALESCE(deletion_scheduled_at, datetime('now', '+60 days'))
-       WHERE id = ?`,
-    )
-      .bind(payload.tenantId)
-      .run();
+    await db
+      .update(clients)
+      .set({
+        isActive: 0,
+        subscriptionStatus: 'expired',
+        disabledAt: sql`COALESCE(${clients.disabledAt}, datetime('now'))`,
+        deletionScheduledAt: sql`COALESCE(${clients.deletionScheduledAt}, datetime('now', '+60 days'))`,
+        updatedAt: sql`datetime('now')`,
+      })
+      .where(eq(clients.id, payload.tenantId));
   }
 
   return c.json({ ok: true });
@@ -655,55 +650,56 @@ app.patch('/api/clients/:id/subscription', async (c) => {
     days?: number;
   }>();
 
-  const existing = await c.env.DB.prepare('SELECT id, name FROM clients WHERE id = ?')
-    .bind(clientId)
-    .first<{ id: string; name: string }>();
+  const db = getDb(c.env.DB);
+  const existing = await db
+    .select({ id: clients.id, name: clients.name })
+    .from(clients)
+    .where(eq(clients.id, clientId))
+    .get();
   if (!existing) return c.json({ error: 'Institution not found' }, 404);
 
   if (body.action === 'activate_yearly') {
     const plan = body.plan || 'campus_yearly';
-    await c.env.DB.prepare(
-      `UPDATE clients
-       SET is_active = 1,
-           subscription_status = 'active',
-           subscription_plan = ?,
-           subscription_ends_at = datetime('now', '+365 days'),
-           disabled_at = NULL,
-           deletion_scheduled_at = NULL,
-           final_export_emailed_at = NULL,
-           updated_at = datetime('now')
-       WHERE id = ?`,
-    )
-      .bind(plan, clientId)
-      .run();
+    await db
+      .update(clients)
+      .set({
+        isActive: 1,
+        subscriptionStatus: 'active',
+        subscriptionPlan: plan,
+        subscriptionEndsAt: sql`datetime('now', '+365 days')`,
+        disabledAt: null,
+        deletionScheduledAt: null,
+        finalExportEmailedAt: null,
+        updatedAt: sql`datetime('now')`,
+      })
+      .where(eq(clients.id, clientId));
   } else if (body.action === 'extend_trial') {
     const days = Math.max(1, Math.min(90, body.days || 14));
-    await c.env.DB.prepare(
-      `UPDATE clients
-       SET is_active = 1,
-           subscription_status = 'trial',
-           subscription_plan = 'trial',
-           trial_ends_at = datetime('now', '+' || ? || ' days'),
-           disabled_at = NULL,
-           deletion_scheduled_at = NULL,
-           final_export_emailed_at = NULL,
-           updated_at = datetime('now')
-       WHERE id = ?`,
-    )
-      .bind(days, clientId)
-      .run();
+    const trialMod = `+${days} days`;
+    await db
+      .update(clients)
+      .set({
+        isActive: 1,
+        subscriptionStatus: 'trial',
+        subscriptionPlan: 'trial',
+        trialEndsAt: sql`datetime('now', ${trialMod})`,
+        disabledAt: null,
+        deletionScheduledAt: null,
+        finalExportEmailedAt: null,
+        updatedAt: sql`datetime('now')`,
+      })
+      .where(eq(clients.id, clientId));
   } else if (body.action === 'disable') {
-    await c.env.DB.prepare(
-      `UPDATE clients
-       SET is_active = 0,
-           subscription_status = 'expired',
-           disabled_at = COALESCE(disabled_at, datetime('now')),
-           deletion_scheduled_at = COALESCE(deletion_scheduled_at, datetime('now', '+60 days')),
-           updated_at = datetime('now')
-       WHERE id = ?`,
-    )
-      .bind(clientId)
-      .run();
+    await db
+      .update(clients)
+      .set({
+        isActive: 0,
+        subscriptionStatus: 'expired',
+        disabledAt: sql`COALESCE(${clients.disabledAt}, datetime('now'))`,
+        deletionScheduledAt: sql`COALESCE(${clients.deletionScheduledAt}, datetime('now', '+60 days'))`,
+        updatedAt: sql`datetime('now')`,
+      })
+      .where(eq(clients.id, clientId));
   } else {
     return c.json({ error: 'Invalid subscription action' }, 400);
   }
