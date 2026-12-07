@@ -5,13 +5,11 @@ import { hashPassword, signJwt, verifyJwt, verifyPassword } from './lib/crypto';
 import { deleteStorageObject, getStorageObject, putStorageObject } from './lib/storage';
 import { sendEdaiEmail } from './lib/email';
 import {
-  EdaiBillingClient,
-  fetchLiveEdaiPlans,
-  getEdaiHostedCheckoutUrl,
+  BillingClient,
   readBillingSecret,
-  verifyBillingWebhookSignature,
-  type EdaiBillingWebhookPayload,
-} from './lib/billing-sdk';
+  verifyWebhookSignature,
+  type BillingWebhookEvent,
+} from '@fvrvz/billing-sdk';
 import { sendExpoPush } from './lib/push';
 import { callServerLlm, embedTexts, searchCourseVectors, type RagCitation } from './lib/rag';
 import {
@@ -270,8 +268,8 @@ app.post('/api/auth/reset-password', async (c) => {
 
 app.get('/api/billing/plans', async (c) => {
   try {
-    const data = await fetchLiveEdaiPlans(c.env.PAY_API_URL);
-    return c.json(data);
+    const sdk = new BillingClient({ baseUrl: c.env.PAY_API_URL });
+    return c.json(await sdk.listPlans('edai'));
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unable to fetch live plans';
     return c.json({ error: message }, 502);
@@ -281,7 +279,7 @@ app.get('/api/billing/plans', async (c) => {
 app.post('/api/webhooks/billing', async (c) => {
   const rawBody = await c.req.text();
   if (c.env.BILLING_WEBHOOK_SECRET) {
-    const valid = await verifyBillingWebhookSignature(
+    const valid = await verifyWebhookSignature(
       rawBody,
       c.req.header('X-Billing-Signature'),
       c.env.BILLING_WEBHOOK_SECRET,
@@ -289,9 +287,9 @@ app.post('/api/webhooks/billing', async (c) => {
     if (!valid) return c.json({ error: 'Invalid webhook signature' }, 401);
   }
 
-  let payload: EdaiBillingWebhookPayload;
+  let payload: BillingWebhookEvent;
   try {
-    payload = JSON.parse(rawBody) as EdaiBillingWebhookPayload;
+    payload = JSON.parse(rawBody) as BillingWebhookEvent;
   } catch {
     return c.json({ error: 'Invalid JSON payload' }, 400);
   }
@@ -714,11 +712,12 @@ app.patch('/api/clients/:id/subscription', async (c) => {
 
   const adminKey = await readBillingSecret(c.env.BILLING_ADMIN_KEY);
   if (adminKey && subscription) {
-    const sdk = new EdaiBillingClient({ baseUrl: c.env.PAY_API_URL, adminKey });
+    const sdk = new BillingClient({ baseUrl: c.env.PAY_API_URL, adminKey });
     const days =
       body.action === 'extend_trial' ? Math.max(1, Math.min(90, body.days || 14)) : 365;
     await sdk
       .adminRenewSubscription({
+        appId: 'edai',
         tenantId: clientId,
         planCode: subscription.subscriptionPlan || 'campus_yearly',
         durationDays: days,
@@ -738,8 +737,9 @@ app.post('/api/billing/paypal/create', async (c) => {
   const tenantId = user.role === 'super_admin' ? body.clientId || user.clientId : user.clientId;
   if (!tenantId) return c.json({ error: 'clientId required' }, 400);
   try {
-    const sdk = new EdaiBillingClient({ baseUrl: c.env.PAY_API_URL });
+    const sdk = new BillingClient({ baseUrl: c.env.PAY_API_URL });
     const result = await sdk.createPayPalCheckout({
+      appId: 'edai',
       tenantId,
       planCode: body.planCode || 'campus_yearly',
       redirectUrl: body.redirectUrl,
@@ -757,7 +757,7 @@ app.post('/api/billing/paypal/capture', async (c) => {
   const body = await c.req.json<{ orderId?: string }>();
   if (!body.orderId) return c.json({ error: 'orderId is required' }, 400);
   try {
-    const sdk = new EdaiBillingClient({ baseUrl: c.env.PAY_API_URL });
+    const sdk = new BillingClient({ baseUrl: c.env.PAY_API_URL });
     return c.json(await sdk.capturePayPalOrder(body.orderId));
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unable to capture PayPal order';
@@ -772,9 +772,10 @@ app.post('/api/billing/upi/intent', async (c) => {
   const tenantId = user.role === 'super_admin' ? body.clientId || user.clientId : user.clientId;
   if (!tenantId) return c.json({ error: 'clientId required' }, 400);
   try {
-    const sdk = new EdaiBillingClient({ baseUrl: c.env.PAY_API_URL });
+    const sdk = new BillingClient({ baseUrl: c.env.PAY_API_URL });
     return c.json(
       await sdk.createUpiIntent({
+        appId: 'edai',
         tenantId,
         planCode: body.planCode || 'campus_yearly',
       }),
@@ -793,7 +794,7 @@ app.post('/api/billing/upi/submit-utr', async (c) => {
     return c.json({ error: 'referenceId and utrNumber are required' }, 400);
   }
   try {
-    const sdk = new EdaiBillingClient({ baseUrl: c.env.PAY_API_URL });
+    const sdk = new BillingClient({ baseUrl: c.env.PAY_API_URL });
     return c.json(await sdk.submitUpiUtr(body.referenceId, body.utrNumber));
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unable to submit UTR';
@@ -814,9 +815,13 @@ app.get('/api/institution/subscription', async (c) => {
   if (!targetClientId) return c.json({ error: 'clientId required' }, 400);
   const subscription = await syncAndGetInstitutionSubscription(c.env.DB, targetClientId);
   if (!subscription) return c.json({ error: 'Institution not found' }, 404);
+  const sdk = new BillingClient({
+    baseUrl: c.env.PAY_API_URL,
+    hostedCheckoutBaseUrl: c.env.PAY_APP_URL,
+  });
   return c.json({
     subscription,
-    hostedCheckoutUrl: getEdaiHostedCheckoutUrl(targetClientId, c.env.PAY_APP_URL),
+    hostedCheckoutUrl: sdk.getHostedCheckoutUrl('edai', targetClientId),
   });
 });
 
