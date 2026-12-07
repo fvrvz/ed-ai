@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { useColorScheme } from 'react-native';
+import { Platform, useColorScheme } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SystemUI from 'expo-system-ui';
 import { DARK_PALETTE, LIGHT_PALETTE, type ThemePalette } from '@theme/tokens';
@@ -47,8 +47,14 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const theme = resolvedMode === 'dark' ? DARK_PALETTE : LIGHT_PALETTE;
 
   useEffect(() => {
+    if (Platform.OS === 'web') {
+      if (typeof document !== 'undefined') {
+        document.documentElement.style.colorScheme = resolvedMode;
+      }
+      return;
+    }
     SystemUI.setBackgroundColorAsync(theme.bg).catch(() => {});
-  }, [theme.bg]);
+  }, [resolvedMode, theme.bg]);
 
   const setPreference = useCallback(async (next: ThemePreference) => {
     setPreferenceState(next);

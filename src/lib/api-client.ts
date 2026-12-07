@@ -181,17 +181,38 @@ const API_BASE =
   process.env.EXPO_PUBLIC_API_URL ||
   (typeof __DEV__ !== 'undefined' && __DEV__ ? 'http://127.0.0.1:8787' : PROD_API_URL);
 
+let unauthorizedHandler: (() => void) | null = null;
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
 export async function getStoredToken(): Promise<string | null> {
   if (Platform.OS === 'web') {
-    return AsyncStorage.getItem(TOKEN_KEY);
+    try {
+      // Remove any legacy localStorage token from prior versions
+      if (typeof window !== 'undefined') {
+        window.localStorage.removeItem(TOKEN_KEY);
+        return window.sessionStorage.getItem(TOKEN_KEY);
+      }
+    } catch {
+      return null;
+    }
+    return null;
   }
   return SecureStore.getItemAsync(TOKEN_KEY);
 }
 
 export async function setStoredToken(token: string | null): Promise<void> {
   if (Platform.OS === 'web') {
-    if (token) await AsyncStorage.setItem(TOKEN_KEY, token);
-    else await AsyncStorage.removeItem(TOKEN_KEY);
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.removeItem(TOKEN_KEY);
+        if (token) window.sessionStorage.setItem(TOKEN_KEY, token);
+        else window.sessionStorage.removeItem(TOKEN_KEY);
+      }
+    } catch {
+      // Ignore storage errors on restricted browsers
+    }
     return;
   }
   if (token) await SecureStore.setItemAsync(TOKEN_KEY, token);
@@ -225,6 +246,9 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   }
 
   if (!res.ok) {
+    if (res.status === 401 && !path.startsWith('/api/auth/login') && !path.startsWith('/api/auth/register')) {
+      unauthorizedHandler?.();
+    }
     const errMsg = (data as { error?: string } | null)?.error || `Request failed (${res.status})`;
     throw new Error(errMsg);
   }

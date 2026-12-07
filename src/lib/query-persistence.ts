@@ -1,19 +1,50 @@
+import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { QueryClient } from '@tanstack/react-query';
 
 const CACHE_KEY = 'edai.react_query.cache.v1';
 const PERSISTED_ROOT_KEYS = new Set([
   'overview',
+  'reports-overview',
   'courses',
   'campus',
+  'leaves',
+  'attendance',
   'institution',
   'settings',
   'profile',
   'people',
+  'users',
   'course-docs',
   'course-issues',
   'course-quizzes',
 ]);
+
+async function readCacheItem(): Promise<string | null> {
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    window.localStorage.removeItem(CACHE_KEY);
+    return window.sessionStorage.getItem(CACHE_KEY);
+  }
+  return AsyncStorage.getItem(CACHE_KEY);
+}
+
+async function writeCacheItem(value: string): Promise<void> {
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    window.localStorage.removeItem(CACHE_KEY);
+    window.sessionStorage.setItem(CACHE_KEY, value);
+    return;
+  }
+  await AsyncStorage.setItem(CACHE_KEY, value);
+}
+
+async function removeCacheItem(): Promise<void> {
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    window.localStorage.removeItem(CACHE_KEY);
+    window.sessionStorage.removeItem(CACHE_KEY);
+    return;
+  }
+  await AsyncStorage.removeItem(CACHE_KEY);
+}
 
 interface PersistedEntry {
   queryKey: readonly unknown[];
@@ -23,7 +54,7 @@ interface PersistedEntry {
 
 export async function hydrateQueryCache(queryClient: QueryClient): Promise<void> {
   try {
-    const raw = await AsyncStorage.getItem(CACHE_KEY);
+    const raw = await readCacheItem();
     if (!raw) return;
     const entries = JSON.parse(raw) as PersistedEntry[];
     if (!Array.isArray(entries)) return;
@@ -61,7 +92,7 @@ export function setupQueryCachePersistence(queryClient: QueryClient): () => void
             dataUpdatedAt: q.state.dataUpdatedAt,
           });
         }
-        await AsyncStorage.setItem(CACHE_KEY, JSON.stringify(entries.slice(0, 60)));
+        await writeCacheItem(JSON.stringify(entries.slice(0, 60)));
       } catch {
         // Ignore storage write errors
       }
@@ -82,7 +113,7 @@ export function setupQueryCachePersistence(queryClient: QueryClient): () => void
 
 export async function clearPersistedQueryCache(): Promise<void> {
   try {
-    await AsyncStorage.removeItem(CACHE_KEY);
+    await removeCacheItem();
   } catch {
     // Ignore
   }
