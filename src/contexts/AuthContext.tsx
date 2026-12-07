@@ -1,5 +1,14 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
-import { api, AuthUser, getStoredToken, InstitutionSubscription, setStoredToken, UserRole } from '@lib/api-client';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import {
+  api,
+  AuthUser,
+  getStoredToken,
+  InstitutionSubscription,
+  setStoredToken,
+  setUnauthorizedHandler,
+  UserRole,
+} from '@lib/api-client';
+import { clearAllOfflineBundles } from '@lib/offline-cache';
 import { clearPersistedQueryCache } from '@lib/query-persistence';
 import { registerForPushNotificationsAsync } from '@lib/push-notifications';
 
@@ -35,6 +44,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [institutionSubscription, setInstitutionSubscription] = useState<InstitutionSubscription | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
+  const logout = useCallback(async () => {
+    await setStoredToken(null);
+    await Promise.all([clearPersistedQueryCache(), clearAllOfflineBundles()]);
+    setUser(null);
+    setInstitutionSubscription(null);
+  }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      void logout();
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [logout]);
+
   useEffect(() => {
     (async () => {
       try {
@@ -44,10 +67,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setUser(me);
           setInstitutionSubscription(sub ?? null);
         }
-      } catch {
-        await setStoredToken(null);
-        setUser(null);
-        setInstitutionSubscription(null);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message.toLowerCase() : '';
+        if (msg.includes('unauthorized') || msg.includes('401') || msg.includes('invalid')) {
+          await setStoredToken(null);
+          setUser(null);
+          setInstitutionSubscription(null);
+        }
       } finally {
         setIsLoading(false);
       }
@@ -96,13 +122,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const hasPermission = (perm: string) => {
     if (user?.role === 'admin' || user?.role === 'super_admin') return true;
     return Boolean(user?.delegatedPermissions?.includes(perm));
-  };
-
-  const logout = async () => {
-    await setStoredToken(null);
-    await clearPersistedQueryCache();
-    setUser(null);
-    setInstitutionSubscription(null);
   };
 
   const role = user?.role;
