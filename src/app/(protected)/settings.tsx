@@ -99,7 +99,7 @@ export default function SettingsScreen() {
   };
 
   return (
-    <ScreenContainer keyboardAware>
+    <ScreenContainer keyboardAware maxWidth={860}>
       <ScreenHeader
         title="Settings"
         subtitle={

@@ -5,10 +5,12 @@ import { api } from '@lib/api-client';
 import { VerticalBarChartCard } from '@components/analytics/VerticalBarChartCard';
 import { LineAreaChartCard } from '@components/analytics/LineAreaChartCard';
 import { ListSkeleton } from '@ui/Skeleton';
+import { useIsDesktopWeb } from '@components/layout/ResponsiveWebShell';
 import { RADII, SPACING, useTheme } from '@theme/tokens';
 
 export function InstitutionDashboardSection() {
   const theme = useTheme();
+  const isDesktopWeb = useIsDesktopWeb();
   const [selectedGroupId, setSelectedGroupId] = useState<string>('');
 
   const orgQuery = useQuery({
@@ -71,57 +73,61 @@ export function InstitutionDashboardSection() {
       {analyticsQuery.isLoading || !data ? (
         <ListSkeleton rows={2} />
       ) : (
-        <>
-          <VerticalBarChartCard
-            title="Attendance & Leave Columns"
-            subtitle={`${data.summary.activeStudents} active students · ${data.summary.totalStaff} staff · ${data.summary.disabledStudents} disabled`}
-            data={[
-              {
-                label: 'Present',
-                value: data.attendanceBreakdown.present,
-                maxValue: Math.max(1, data.attendanceBreakdown.total),
-                color: theme.terracotta,
-              },
-              {
-                label: 'Absent',
-                value: data.attendanceBreakdown.absent,
-                maxValue: Math.max(1, data.attendanceBreakdown.total),
-                color: theme.danger,
-              },
-              {
-                label: 'Late',
-                value: data.attendanceBreakdown.late,
-                maxValue: Math.max(1, data.attendanceBreakdown.total),
-                color: theme.amber,
-              },
-              {
-                label: 'Approved',
-                value: data.leaveBreakdown.approved,
-                maxValue: Math.max(1, data.leaveBreakdown.total),
-                color: theme.sage,
-              },
-              {
-                label: 'Pending',
-                value: data.leaveBreakdown.pending,
-                maxValue: Math.max(1, data.leaveBreakdown.total),
-                color: theme.textMuted,
-              },
-            ]}
-          />
+        <View style={isDesktopWeb ? styles.chartsRow : { gap: SPACING.md }}>
+          <View style={isDesktopWeb ? { flex: 1 } : undefined}>
+            <VerticalBarChartCard
+              title="Attendance & Leave Columns"
+              subtitle={`${data.summary.activeStudents} active students · ${data.summary.totalStaff} staff · ${data.summary.disabledStudents} disabled`}
+              data={[
+                {
+                  label: 'Present',
+                  value: data.attendanceBreakdown.present,
+                  maxValue: Math.max(1, data.attendanceBreakdown.total),
+                  color: theme.terracotta,
+                },
+                {
+                  label: 'Absent',
+                  value: data.attendanceBreakdown.absent,
+                  maxValue: Math.max(1, data.attendanceBreakdown.total),
+                  color: theme.danger,
+                },
+                {
+                  label: 'Late',
+                  value: data.attendanceBreakdown.late,
+                  maxValue: Math.max(1, data.attendanceBreakdown.total),
+                  color: theme.amber,
+                },
+                {
+                  label: 'Approved',
+                  value: data.leaveBreakdown.approved,
+                  maxValue: Math.max(1, data.leaveBreakdown.total),
+                  color: theme.sage,
+                },
+                {
+                  label: 'Pending',
+                  value: data.leaveBreakdown.pending,
+                  maxValue: Math.max(1, data.leaveBreakdown.total),
+                  color: theme.textMuted,
+                },
+              ]}
+            />
+          </View>
 
           {data.unitStats.length > 0 && !selectedGroupId ? (
-            <LineAreaChartCard
-              title="Unit Attendance Trend"
-              subtitle="Tap any unit below to inspect its rate"
-              color={theme.sage}
-              points={data.unitStats.map((u) => ({
-                label: u.name.slice(0, 8),
-                value: u.attendanceRate,
-                suffix: '%',
-              }))}
-            />
+            <View style={isDesktopWeb ? { flex: 1 } : undefined}>
+              <LineAreaChartCard
+                title="Unit Attendance Trend"
+                subtitle="Tap any unit below to inspect its rate"
+                color={theme.sage}
+                points={data.unitStats.map((u) => ({
+                  label: u.name.slice(0, 8),
+                  value: u.attendanceRate,
+                  suffix: '%',
+                }))}
+              />
+            </View>
           ) : null}
-        </>
+        </View>
       )}
     </View>
   );
@@ -130,6 +136,11 @@ export function InstitutionDashboardSection() {
 const styles = StyleSheet.create({
   wrap: {
     gap: SPACING.md,
+  },
+  chartsRow: {
+    flexDirection: 'row',
+    gap: SPACING.md,
+    alignItems: 'stretch',
   },
   sectionLabel: {
     fontSize: 12,

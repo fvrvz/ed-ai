@@ -12,6 +12,7 @@ import { NativeActionButton } from '@ui/NativeControls';
 import { ListSkeleton } from '@ui/Skeleton';
 import { CourseFormCard } from '@components/courses/CourseFormCard';
 import { UserMenuButton } from '@components/navigation/UserMenuButton';
+import { useIsDesktopWeb } from '@components/layout/ResponsiveWebShell';
 import { useToast } from '@contexts/ToastContext';
 import { RADII, SPACING, useTheme } from '@theme/tokens';
 
@@ -19,6 +20,7 @@ export const CoursesScreen: React.FC = () => {
   const { isAdmin, isTeacher, isSuperAdmin } = useAuth();
   const { showToast } = useToast();
   const theme = useTheme();
+  const isDesktopWeb = useIsDesktopWeb();
   const router = useRouter();
   const queryClient = useQueryClient();
   const isStaff = isAdmin || isTeacher || isSuperAdmin;
@@ -69,7 +71,11 @@ export const CoursesScreen: React.FC = () => {
         </View>
       </View>
 
-      {isStaff && showCreate ? <CourseFormCard onCreate={handleCreate} /> : null}
+      {isStaff && showCreate ? (
+        <View style={isDesktopWeb ? { maxWidth: 680 } : undefined}>
+          <CourseFormCard onCreate={handleCreate} />
+        </View>
+      ) : null}
 
       {isLoading ? (
         <ListSkeleton rows={4} />
@@ -83,6 +89,39 @@ export const CoursesScreen: React.FC = () => {
               : 'Courses published by your faculty will appear here.'}
           </Text>
         </EditorialCard>
+      ) : isDesktopWeb ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.md }}>
+          {courses.map((course) => (
+            <EditorialCard
+              key={course.id}
+              style={{ flexBasis: '31%', minWidth: 260, flexGrow: 1, gap: SPACING.sm }}
+              onPress={() => router.push(`/(protected)/course/${course.id}`)}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.sm }}>
+                <View style={[styles.courseIcon, { backgroundColor: theme.sageSoft }]}>
+                  <Text style={[styles.courseInitial, { color: theme.sage }]}>
+                    {(course.title?.[0] || 'C').toUpperCase()}
+                  </Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.courseTitle, { color: theme.text }]} numberOfLines={1}>
+                    {course.title}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={theme.textSubtle} />
+              </View>
+              <Text style={[styles.courseDesc, { color: theme.textMuted }]} numberOfLines={2}>
+                {course.description || 'Course workspace'}
+              </Text>
+              <View style={styles.courseMeta}>
+                <StatusBadge
+                  label={course.socratic_mode ? 'Socratic Tutor' : 'Direct Answers'}
+                  tone={course.socratic_mode ? 'sage' : 'neutral'}
+                />
+              </View>
+            </EditorialCard>
+          ))}
+        </View>
       ) : (
         <EditorialCard style={styles.groupedCard}>
           {courses.map((course, idx) => (

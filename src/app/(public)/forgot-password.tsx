@@ -133,6 +133,9 @@ const styles = StyleSheet.create({
     maxWidth: 320,
   },
   card: {
+    width: '100%',
+    maxWidth: 440,
+    alignSelf: 'center',
     gap: SPACING.md,
   },
 });

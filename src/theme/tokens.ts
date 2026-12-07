@@ -111,7 +111,12 @@ export function cardShadow(mode: 'light' | 'dark') {
     android: {
       elevation: mode === 'light' ? 2 : 4,
     },
-    default: {},
+    default: {
+      boxShadow:
+        mode === 'light'
+          ? '0 4px 18px rgba(15, 23, 42, 0.06)'
+          : '0 8px 24px rgba(0, 0, 0, 0.35)',
+    },
   });
 }
 
