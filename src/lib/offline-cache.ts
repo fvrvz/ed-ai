@@ -75,3 +75,15 @@ export async function updateFlashcardEase(
   await AsyncStorage.setItem(keyFor(courseId), JSON.stringify(bundle));
   return bundle;
 }
+
+export async function clearAllOfflineBundles(): Promise<void> {
+  try {
+    const keys = await AsyncStorage.getAllKeys();
+    const offlineKeys = keys.filter((k) => k.startsWith('edai.offline.course.'));
+    if (offlineKeys.length > 0) {
+      await AsyncStorage.multiRemove(offlineKeys);
+    }
+  } catch {
+    // Ignore cleanup errors
+  }
+}
