@@ -1,5 +1,32 @@
+import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
+import {
+  attendanceRecords,
+  attendanceSessions,
+  auditLogs,
+  chatMessages,
+  chatSessions,
+  clients,
+  clientSettings,
+  courseAssignments,
+  courses,
+  documentChunks,
+  documents,
+  expoPushTokens,
+  getDb,
+  groupMembers,
+  issueComments,
+  issues,
+  leaveRequests,
+  notifications,
+  parentStudentLinks,
+  passwordResetCodes,
+  quizAttempts,
+  quizzes,
+  userGroups,
+  users,
+} from './db';
 import type { AppVariables, AuthUser, Env, UserRole } from './types';
 import { hashPassword, signJwt, verifyJwt, verifyPassword } from './lib/crypto';
 import { deleteStorageObject, getStorageObject, putStorageObject } from './lib/storage';
@@ -30,7 +57,7 @@ function generateTempPassword(length = 12): string {
 }
 
 async function writeAuditLog(
-  db: D1Database,
+  d1: D1Database,
   params: {
     clientId: string;
     actor: AuthUser;
@@ -41,37 +68,38 @@ async function writeAuditLog(
     details?: Record<string, unknown>;
   },
 ) {
+  const db = getDb(d1);
   const actorName = `${params.actor.firstName} ${params.actor.lastName}`.trim() || params.actor.email;
-  await db
-    .prepare(
-      `INSERT INTO audit_logs (id, client_id, actor_id, actor_name, actor_role, action, target_type, target_id, target_label, details_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .bind(
-      crypto.randomUUID(),
-      params.clientId,
-      params.actor.id,
-      actorName,
-      params.actor.role,
-      params.action,
-      params.targetType,
-      params.targetId ?? null,
-      params.targetLabel ?? null,
-      params.details ? JSON.stringify(params.details) : null,
-    )
-    .run();
+  await db.insert(auditLogs).values({
+    id: crypto.randomUUID(),
+    clientId: params.clientId,
+    actorId: params.actor.id,
+    actorName,
+    actorRole: params.actor.role,
+    action: params.action,
+    targetType: params.targetType,
+    targetId: params.targetId ?? null,
+    targetLabel: params.targetLabel ?? null,
+    detailsJson: params.details ? JSON.stringify(params.details) : null,
+  });
 }
 
-async function getUserDelegatedPermissions(db: D1Database, userId: string, clientId: string | null): Promise<string[]> {
+async function getUserDelegatedPermissions(
+  d1: D1Database,
+  userId: string,
+  clientId: string | null,
+): Promise<string[]> {
   if (!clientId) return [];
-  const { results } = await db
-    .prepare('SELECT head_permissions_json FROM user_groups WHERE client_id = ? AND head_user_id = ?')
-    .bind(clientId, userId)
-    .all<{ head_permissions_json: string }>();
+  const db = getDb(d1);
+  const results = await db
+    .select({ headPermissionsJson: userGroups.headPermissionsJson })
+    .from(userGroups)
+    .where(and(eq(userGroups.clientId, clientId), eq(userGroups.headUserId, userId)))
+    .all();
   const perms = new Set<string>();
   for (const row of results) {
     try {
-      const parsed = JSON.parse(row.head_permissions_json || '[]') as string[];
+      const parsed = JSON.parse(row.headPermissionsJson || '[]') as string[];
       for (const p of parsed) perms.add(p);
     } catch {
       // ignore malformed json
@@ -112,17 +140,22 @@ app.post('/api/auth/register', async (c) => {
     return c.json({ error: 'email, password, and firstName are required' }, 400);
   }
 
-  const existing = await c.env.DB.prepare('SELECT id FROM users WHERE email = ?')
-    .bind(body.email.toLowerCase().trim())
-    .first();
+  const db = getDb(c.env.DB);
+  const existing = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.email, body.email.toLowerCase().trim()))
+    .get();
   if (existing) return c.json({ error: 'Account already exists' }, 409);
 
   let clientId: string | null = null;
   if (body.institutionCode) {
-    const client = await c.env.DB.prepare('SELECT id, is_active FROM clients WHERE code = ?')
-      .bind(body.institutionCode.trim().toUpperCase())
-      .first<{ id: string; is_active: number }>();
-    if (!client || !client.is_active) {
+    const client = await db
+      .select({ id: clients.id, isActive: clients.isActive })
+      .from(clients)
+      .where(eq(clients.code, body.institutionCode.trim().toUpperCase()))
+      .get();
+    if (!client || !client.isActive) {
       return c.json({ error: 'Invalid or inactive institution code' }, 400);
     }
     clientId = client.id;
@@ -130,7 +163,7 @@ app.post('/api/auth/register', async (c) => {
 
   // First user ever created without institutionCode becomes super_admin.
   // Students and institutions are onboarded by admins/teachers, not self-registered.
-  const userCount = await c.env.DB.prepare('SELECT COUNT(*) as cnt FROM users').first<{ cnt: number }>();
+  const userCount = await db.select({ cnt: sql<number>`COUNT(*)` }).from(users).get();
   const isBootstrap = (userCount?.cnt ?? 0) === 0;
   if (!isBootstrap) {
     if (!clientId) {
@@ -145,12 +178,15 @@ app.post('/api/auth/register', async (c) => {
   const id = crypto.randomUUID();
   const passwordHash = await hashPassword(body.password);
 
-  await c.env.DB.prepare(
-    `INSERT INTO users (id, client_id, email, password_hash, first_name, last_name, role)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  )
-    .bind(id, clientId, body.email.toLowerCase().trim(), passwordHash, body.firstName.trim(), (body.lastName || '').trim(), role)
-    .run();
+  await db.insert(users).values({
+    id,
+    clientId,
+    email: body.email.toLowerCase().trim(),
+    passwordHash,
+    firstName: body.firstName.trim(),
+    lastName: (body.lastName || '').trim(),
+    role,
+  });
 
   const authUser: AuthUser = {
     id,
@@ -170,37 +206,38 @@ app.post('/api/auth/login', async (c) => {
     return c.json({ error: 'Email and password required' }, 400);
   }
 
-  const row = await c.env.DB.prepare(
-    'SELECT id, client_id, email, password_hash, first_name, last_name, role, is_active, must_reset_password FROM users WHERE email = ?',
-  )
-    .bind(body.email.toLowerCase().trim())
-    .first<{
-      id: string;
-      client_id: string | null;
-      email: string;
-      password_hash: string;
-      first_name: string;
-      last_name: string;
-      role: UserRole;
-      is_active: number;
-      must_reset_password: number;
-    }>();
+  const db = getDb(c.env.DB);
+  const row = await db
+    .select({
+      id: users.id,
+      clientId: users.clientId,
+      email: users.email,
+      passwordHash: users.passwordHash,
+      firstName: users.firstName,
+      lastName: users.lastName,
+      role: users.role,
+      isActive: users.isActive,
+      mustResetPassword: users.mustResetPassword,
+    })
+    .from(users)
+    .where(eq(users.email, body.email.toLowerCase().trim()))
+    .get();
 
-  if (!row || !row.is_active) return c.json({ error: 'Invalid credentials' }, 401);
-  const valid = await verifyPassword(body.password, row.password_hash);
+  if (!row || !row.isActive) return c.json({ error: 'Invalid credentials' }, 401);
+  const valid = await verifyPassword(body.password, row.passwordHash);
   if (!valid) return c.json({ error: 'Invalid credentials' }, 401);
 
   const authUser: AuthUser = {
     id: row.id,
     email: row.email,
-    role: row.role,
-    clientId: row.client_id,
-    firstName: row.first_name,
-    lastName: row.last_name,
-    mustResetPassword: Boolean(row.must_reset_password),
+    role: row.role as UserRole,
+    clientId: row.clientId,
+    firstName: row.firstName,
+    lastName: row.lastName,
+    mustResetPassword: Boolean(row.mustResetPassword),
   };
   const token = await signJwt(authUser, c.env.JWT_SECRET);
-  const institutionSubscription = await syncAndGetInstitutionSubscription(c.env.DB, row.client_id);
+  const institutionSubscription = await syncAndGetInstitutionSubscription(c.env.DB, row.clientId);
   return c.json({ token, user: authUser, institutionSubscription });
 });
 
@@ -208,25 +245,34 @@ app.post('/api/auth/forgot-password', async (c) => {
   const body = await c.req.json<{ email: string }>();
   if (!body.email?.trim()) return c.json({ error: 'Email is required' }, 400);
 
-  const userRow = await c.env.DB.prepare('SELECT id, email, first_name, is_active FROM users WHERE email = ?')
-    .bind(body.email.toLowerCase().trim())
-    .first<{ id: string; email: string; first_name: string; is_active: number }>();
+  const db = getDb(c.env.DB);
+  const userRow = await db
+    .select({
+      id: users.id,
+      email: users.email,
+      firstName: users.firstName,
+      isActive: users.isActive,
+    })
+    .from(users)
+    .where(eq(users.email, body.email.toLowerCase().trim()))
+    .get();
 
-  if (userRow && userRow.is_active) {
+  if (userRow && userRow.isActive) {
     const code = String(Math.floor(100000 + Math.random() * 900000));
     const codeHash = await hashPassword(code);
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
-    await c.env.DB.prepare(
-      'INSERT INTO password_reset_codes (id, user_id, code_hash, expires_at) VALUES (?, ?, ?, ?)',
-    )
-      .bind(crypto.randomUUID(), userRow.id, codeHash, expiresAt)
-      .run();
+    await db.insert(passwordResetCodes).values({
+      id: crypto.randomUUID(),
+      userId: userRow.id,
+      codeHash,
+      expiresAt,
+    });
 
     c.executionCtx.waitUntil(
       sendEdaiEmail(c.env, {
         to: userRow.email,
         subject: 'EdAI Password Reset Code',
-        text: `Hello ${userRow.first_name},\n\nYour password reset verification code is: ${code}\n\nThis code expires in 15 minutes.`,
+        text: `Hello ${userRow.firstName},\n\nYour password reset verification code is: ${code}\n\nThis code expires in 15 minutes.`,
       }),
     );
   }
@@ -240,28 +286,38 @@ app.post('/api/auth/reset-password', async (c) => {
     return c.json({ error: 'Email, 6-digit code, and new password (min 8 chars) are required' }, 400);
   }
 
-  const userRow = await c.env.DB.prepare('SELECT id FROM users WHERE email = ?')
-    .bind(body.email.toLowerCase().trim())
-    .first<{ id: string }>();
+  const db = getDb(c.env.DB);
+  const userRow = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.email, body.email.toLowerCase().trim()))
+    .get();
   if (!userRow) return c.json({ error: 'Invalid reset code' }, 400);
 
-  const resetRow = await c.env.DB.prepare(
-    'SELECT id, code_hash, expires_at FROM password_reset_codes WHERE user_id = ? AND used = 0 ORDER BY created_at DESC LIMIT 1',
-  )
-    .bind(userRow.id)
-    .first<{ id: string; code_hash: string; expires_at: string }>();
-  if (!resetRow || new Date(resetRow.expires_at).getTime() < Date.now()) {
+  const resetRow = await db
+    .select({
+      id: passwordResetCodes.id,
+      codeHash: passwordResetCodes.codeHash,
+      expiresAt: passwordResetCodes.expiresAt,
+    })
+    .from(passwordResetCodes)
+    .where(and(eq(passwordResetCodes.userId, userRow.id), eq(passwordResetCodes.used, 0)))
+    .orderBy(desc(passwordResetCodes.createdAt))
+    .limit(1)
+    .get();
+  if (!resetRow || new Date(resetRow.expiresAt).getTime() < Date.now()) {
     return c.json({ error: 'Reset code expired or invalid' }, 400);
   }
 
-  const valid = await verifyPassword(body.code.trim(), resetRow.code_hash);
+  const valid = await verifyPassword(body.code.trim(), resetRow.codeHash);
   if (!valid) return c.json({ error: 'Invalid reset code' }, 400);
 
   const nextHash = await hashPassword(body.newPassword);
-  await c.env.DB.prepare('UPDATE users SET password_hash = ?, must_reset_password = 0 WHERE id = ?')
-    .bind(nextHash, userRow.id)
-    .run();
-  await c.env.DB.prepare('UPDATE password_reset_codes SET used = 1 WHERE id = ?').bind(resetRow.id).run();
+  await db
+    .update(users)
+    .set({ passwordHash: nextHash, mustResetPassword: 0 })
+    .where(eq(users.id, userRow.id));
+  await db.update(passwordResetCodes).set({ used: 1 }).where(eq(passwordResetCodes.id, resetRow.id));
 
   return c.json({ ok: true });
 });
@@ -298,6 +354,7 @@ app.post('/api/webhooks/billing', async (c) => {
     return c.json({ ok: true, ignored: true });
   }
 
+  const db = getDb(c.env.DB);
   if (
     payload.event === 'payment.completed' ||
     payload.event === 'subscription.renewed' ||
@@ -305,37 +362,29 @@ app.post('/api/webhooks/billing', async (c) => {
   ) {
     const nextStatus = payload.status === 'suspended' ? 'disabled' : 'active';
     const isActive = nextStatus === 'active' ? 1 : 0;
-    await c.env.DB.prepare(
-      `UPDATE clients
-       SET is_active = ?,
-           subscription_status = ?,
-           subscription_plan = COALESCE(?, subscription_plan),
-           subscription_ends_at = COALESCE(?, subscription_ends_at),
-           disabled_at = CASE WHEN ? = 1 THEN NULL ELSE COALESCE(disabled_at, datetime('now')) END,
-           deletion_scheduled_at = CASE WHEN ? = 1 THEN NULL ELSE deletion_scheduled_at END
-       WHERE id = ?`,
-    )
-      .bind(
+    await db
+      .update(clients)
+      .set({
         isActive,
-        nextStatus,
-        payload.planCode ?? null,
-        payload.endsAt ?? null,
-        isActive,
-        isActive,
-        payload.tenantId,
-      )
-      .run();
+        subscriptionStatus: nextStatus,
+        ...(payload.planCode ? { subscriptionPlan: payload.planCode } : {}),
+        ...(payload.endsAt ? { subscriptionEndsAt: payload.endsAt } : {}),
+        disabledAt: isActive === 1 ? null : sql`COALESCE(${clients.disabledAt}, datetime('now'))`,
+        ...(isActive === 1 ? { deletionScheduledAt: null } : {}),
+        updatedAt: sql`datetime('now')`,
+      })
+      .where(eq(clients.id, payload.tenantId));
   } else if (payload.event === 'subscription.expired') {
-    await c.env.DB.prepare(
-      `UPDATE clients
-       SET is_active = 0,
-           subscription_status = 'expired',
-           disabled_at = COALESCE(disabled_at, datetime('now')),
-           deletion_scheduled_at = COALESCE(deletion_scheduled_at, datetime('now', '+60 days'))
-       WHERE id = ?`,
-    )
-      .bind(payload.tenantId)
-      .run();
+    await db
+      .update(clients)
+      .set({
+        isActive: 0,
+        subscriptionStatus: 'expired',
+        disabledAt: sql`COALESCE(${clients.disabledAt}, datetime('now'))`,
+        deletionScheduledAt: sql`COALESCE(${clients.deletionScheduledAt}, datetime('now', '+60 days'))`,
+        updatedAt: sql`datetime('now')`,
+      })
+      .where(eq(clients.id, payload.tenantId));
   }
 
   return c.json({ ok: true });
@@ -391,85 +440,87 @@ app.use('/api/*', async (c, next) => {
 });
 
 app.get('/api/auth/me', async (c) => {
+  const db = getDb(c.env.DB);
   const jwtUser = c.get('user');
-  const row = await c.env.DB.prepare(
-    'SELECT id, client_id, email, first_name, last_name, role, phone, avatar_key, date_of_birth, address, bio, must_reset_password FROM users WHERE id = ?',
-  )
-    .bind(jwtUser.id)
-    .first<{
-      id: string;
-      client_id: string | null;
-      email: string;
-      first_name: string;
-      last_name: string;
-      role: UserRole;
-      phone: string | null;
-      avatar_key: string | null;
-      date_of_birth: string | null;
-      address: string | null;
-      bio: string | null;
-      must_reset_password: number;
-    }>();
+  const row = await db
+    .select({
+      id: users.id,
+      clientId: users.clientId,
+      email: users.email,
+      firstName: users.firstName,
+      lastName: users.lastName,
+      role: users.role,
+      phone: users.phone,
+      avatarKey: users.avatarKey,
+      dateOfBirth: users.dateOfBirth,
+      address: users.address,
+      bio: users.bio,
+      mustResetPassword: users.mustResetPassword,
+    })
+    .from(users)
+    .where(eq(users.id, jwtUser.id))
+    .get();
   if (!row) return c.json({ error: 'User not found' }, 404);
-  const delegatedPermissions = await getUserDelegatedPermissions(c.env.DB, row.id, row.client_id);
-  const institutionSubscription = await syncAndGetInstitutionSubscription(c.env.DB, row.client_id);
+  const delegatedPermissions = await getUserDelegatedPermissions(c.env.DB, row.id, row.clientId);
+  const institutionSubscription = await syncAndGetInstitutionSubscription(c.env.DB, row.clientId);
   return c.json({
     user: {
       id: row.id,
       email: row.email,
-      role: row.role,
-      clientId: row.client_id,
-      firstName: row.first_name,
-      lastName: row.last_name,
+      role: row.role as UserRole,
+      clientId: row.clientId,
+      firstName: row.firstName,
+      lastName: row.lastName,
       phone: row.phone,
-      avatarUrl: row.avatar_key ? `/api/avatars/${row.id}?v=${encodeURIComponent(row.avatar_key)}` : null,
-      dateOfBirth: row.date_of_birth,
+      avatarUrl: row.avatarKey ? `/api/avatars/${row.id}?v=${encodeURIComponent(row.avatarKey)}` : null,
+      dateOfBirth: row.dateOfBirth,
       address: row.address,
       bio: row.bio,
       delegatedPermissions,
-      mustResetPassword: Boolean(row.must_reset_password),
+      mustResetPassword: Boolean(row.mustResetPassword),
     },
     institutionSubscription,
   });
 });
 
 app.get('/api/profile', async (c) => {
+  const db = getDb(c.env.DB);
   const user = c.get('user');
-  const row = await c.env.DB.prepare(
-    'SELECT id, client_id, email, first_name, last_name, role, phone, avatar_key, date_of_birth, address, bio FROM users WHERE id = ?',
-  )
-    .bind(user.id)
-    .first<{
-      id: string;
-      client_id: string | null;
-      email: string;
-      first_name: string;
-      last_name: string;
-      role: UserRole;
-      phone: string | null;
-      avatar_key: string | null;
-      date_of_birth: string | null;
-      address: string | null;
-      bio: string | null;
-    }>();
+  const row = await db
+    .select({
+      id: users.id,
+      email: users.email,
+      firstName: users.firstName,
+      lastName: users.lastName,
+      role: users.role,
+      phone: users.phone,
+      avatarKey: users.avatarKey,
+      dateOfBirth: users.dateOfBirth,
+      address: users.address,
+      bio: users.bio,
+    })
+    .from(users)
+    .where(eq(users.id, user.id))
+    .get();
   if (!row) return c.json({ error: 'User not found' }, 404);
   return c.json({
     profile: {
       id: row.id,
       email: row.email,
-      role: row.role,
-      firstName: row.first_name,
-      lastName: row.last_name,
+      role: row.role as UserRole,
+      firstName: row.firstName,
+      lastName: row.lastName,
       phone: row.phone ?? '',
-      dateOfBirth: row.date_of_birth ?? '',
+      dateOfBirth: row.dateOfBirth ?? '',
       address: row.address ?? '',
       bio: row.bio ?? '',
-      avatarUrl: row.avatar_key ? `/api/avatars/${row.id}?v=${encodeURIComponent(row.avatar_key)}` : null,
+      avatarUrl: row.avatarKey ? `/api/avatars/${row.id}?v=${encodeURIComponent(row.avatarKey)}` : null,
     },
   });
 });
 
 app.patch('/api/profile', async (c) => {
+  const db = getDb(c.env.DB);
   const user = c.get('user');
   const body = await c.req.json<{
     firstName: string;
@@ -481,24 +532,23 @@ app.patch('/api/profile', async (c) => {
   }>();
   if (!body.firstName?.trim()) return c.json({ error: 'First name is required' }, 400);
 
-  await c.env.DB.prepare(
-    'UPDATE users SET first_name = ?, last_name = ?, phone = ?, date_of_birth = ?, address = ?, bio = ? WHERE id = ?',
-  )
-    .bind(
-      body.firstName.trim(),
-      (body.lastName ?? '').trim(),
-      body.phone?.trim() || null,
-      body.dateOfBirth?.trim() || null,
-      body.address?.trim() || null,
-      body.bio?.trim() || null,
-      user.id,
-    )
-    .run();
+  await db
+    .update(users)
+    .set({
+      firstName: body.firstName.trim(),
+      lastName: (body.lastName ?? '').trim(),
+      phone: body.phone?.trim() || null,
+      dateOfBirth: body.dateOfBirth?.trim() || null,
+      address: body.address?.trim() || null,
+      bio: body.bio?.trim() || null,
+    })
+    .where(eq(users.id, user.id));
 
   return c.json({ ok: true });
 });
 
 app.post('/api/profile/avatar', async (c) => {
+  const db = getDb(c.env.DB);
   const user = c.get('user');
   const form = await c.req.formData();
   const file = form.get('file');
@@ -508,19 +558,22 @@ app.post('/api/profile/avatar', async (c) => {
   const buf = await f.arrayBuffer();
   const key = `avatars/${user.clientId || 'global'}/${user.id}-${Date.now()}.jpg`;
   await putStorageObject(c.env, key, buf, f.type || 'image/jpeg');
-  await c.env.DB.prepare('UPDATE users SET avatar_key = ? WHERE id = ?').bind(key, user.id).run();
+  await db.update(users).set({ avatarKey: key }).where(eq(users.id, user.id));
 
   return c.json({ avatarUrl: `/api/avatars/${user.id}?v=${encodeURIComponent(key)}` });
 });
 
 app.get('/api/avatars/:userId', async (c) => {
+  const db = getDb(c.env.DB);
   const userId = c.req.param('userId');
-  const row = await c.env.DB.prepare('SELECT avatar_key FROM users WHERE id = ?')
-    .bind(userId)
-    .first<{ avatar_key: string | null }>();
-  if (!row?.avatar_key) return c.json({ error: 'Avatar not found' }, 404);
+  const row = await db
+    .select({ avatarKey: users.avatarKey })
+    .from(users)
+    .where(eq(users.id, userId))
+    .get();
+  if (!row?.avatarKey) return c.json({ error: 'Avatar not found' }, 404);
 
-  const obj = await getStorageObject(c.env, c.env.STORAGE_PROVIDER, row.avatar_key);
+  const obj = await getStorageObject(c.env, c.env.STORAGE_PROVIDER, row.avatarKey);
   if (!obj) return c.json({ error: 'Avatar missing' }, 404);
   return new Response(obj.body, {
     headers: {
@@ -537,40 +590,42 @@ app.post('/api/auth/change-password', async (c) => {
     return c.json({ error: 'New password must be at least 8 characters' }, 400);
   }
 
-  const row = await c.env.DB.prepare(
-    'SELECT id, client_id, email, password_hash, first_name, last_name, role, must_reset_password FROM users WHERE id = ?',
-  )
-    .bind(jwtUser.id)
-    .first<{
-      id: string;
-      client_id: string | null;
-      email: string;
-      password_hash: string;
-      first_name: string;
-      last_name: string;
-      role: UserRole;
-      must_reset_password: number;
-    }>();
+  const db = getDb(c.env.DB);
+  const row = await db
+    .select({
+      id: users.id,
+      clientId: users.clientId,
+      email: users.email,
+      passwordHash: users.passwordHash,
+      firstName: users.firstName,
+      lastName: users.lastName,
+      role: users.role,
+      mustResetPassword: users.mustResetPassword,
+    })
+    .from(users)
+    .where(eq(users.id, jwtUser.id))
+    .get();
   if (!row) return c.json({ error: 'User not found' }, 404);
 
-  if (!row.must_reset_password) {
+  if (!row.mustResetPassword) {
     if (!body.currentPassword) return c.json({ error: 'Current password is required' }, 400);
-    const valid = await verifyPassword(body.currentPassword, row.password_hash);
+    const valid = await verifyPassword(body.currentPassword, row.passwordHash);
     if (!valid) return c.json({ error: 'Current password is incorrect' }, 401);
   }
 
   const nextHash = await hashPassword(body.newPassword);
-  await c.env.DB.prepare('UPDATE users SET password_hash = ?, must_reset_password = 0 WHERE id = ?')
-    .bind(nextHash, row.id)
-    .run();
+  await db
+    .update(users)
+    .set({ passwordHash: nextHash, mustResetPassword: 0 })
+    .where(eq(users.id, row.id));
 
   const updatedUser: AuthUser = {
     id: row.id,
     email: row.email,
-    role: row.role,
-    clientId: row.client_id,
-    firstName: row.first_name,
-    lastName: row.last_name,
+    role: row.role as UserRole,
+    clientId: row.clientId,
+    firstName: row.firstName,
+    lastName: row.lastName,
     mustResetPassword: false,
   };
   const token = await signJwt(updatedUser, c.env.JWT_SECRET);
@@ -583,12 +638,28 @@ app.post('/api/auth/change-password', async (c) => {
 app.get('/api/clients', async (c) => {
   const user = c.get('user');
   if (user.role !== 'super_admin') return c.json({ error: 'Forbidden' }, 403);
-  const { results } = await c.env.DB.prepare(
-    `SELECT c.*,
-      (SELECT COUNT(*) FROM users u WHERE u.client_id = c.id) as user_count,
-      (SELECT COUNT(*) FROM courses co WHERE co.client_id = c.id) as course_count
-     FROM clients c ORDER BY c.created_at DESC`,
-  ).all();
+  const db = getDb(c.env.DB);
+  const results = await db
+    .select({
+      id: clients.id,
+      name: clients.name,
+      code: clients.code,
+      is_active: clients.isActive,
+      subscription_status: clients.subscriptionStatus,
+      subscription_plan: clients.subscriptionPlan,
+      trial_ends_at: clients.trialEndsAt,
+      subscription_ends_at: clients.subscriptionEndsAt,
+      disabled_at: clients.disabledAt,
+      deletion_scheduled_at: clients.deletionScheduledAt,
+      final_export_emailed_at: clients.finalExportEmailedAt,
+      created_at: clients.createdAt,
+      updated_at: clients.updatedAt,
+      user_count: sql<number>`(SELECT COUNT(*) FROM ${users} WHERE ${users.clientId} = ${clients.id})`,
+      course_count: sql<number>`(SELECT COUNT(*) FROM ${courses} WHERE ${courses.clientId} = ${clients.id})`,
+    })
+    .from(clients)
+    .orderBy(desc(clients.createdAt))
+    .all();
   return c.json({ clients: results });
 });
 
@@ -605,33 +676,33 @@ app.post('/api/clients', async (c) => {
   }>();
   if (!body.name || !body.code) return c.json({ error: 'name and code required' }, 400);
 
+  const db = getDb(c.env.DB);
   const id = crypto.randomUUID();
   const code = body.code.trim().toUpperCase();
-  await c.env.DB.prepare(
-    `INSERT INTO clients (id, name, code, subscription_status, subscription_plan, trial_ends_at)
-     VALUES (?, ?, ?, 'trial', 'trial', datetime('now', '+14 days'))`,
-  )
-    .bind(id, body.name.trim(), code)
-    .run();
-  await c.env.DB.prepare('INSERT INTO client_settings (id, client_id) VALUES (?, ?)').bind(crypto.randomUUID(), id).run();
+  await db.insert(clients).values({
+    id,
+    name: body.name.trim(),
+    code,
+    subscriptionStatus: 'trial',
+    subscriptionPlan: 'trial',
+    trialEndsAt: sql`datetime('now', '+14 days')`,
+  });
+  await db.insert(clientSettings).values({ id: crypto.randomUUID(), clientId: id });
 
   let adminTempPassword: string | undefined;
   if (body.adminEmail?.trim()) {
     adminTempPassword = body.adminPassword?.trim() || generateTempPassword();
     const pwHash = await hashPassword(adminTempPassword);
-    await c.env.DB.prepare(
-      'INSERT INTO users (id, client_id, email, password_hash, first_name, last_name, role, must_reset_password) VALUES (?, ?, ?, ?, ?, ?, ?, 1)',
-    )
-      .bind(
-        crypto.randomUUID(),
-        id,
-        body.adminEmail.toLowerCase().trim(),
-        pwHash,
-        (body.adminFirstName || 'Institution').trim(),
-        (body.adminLastName || 'Admin').trim(),
-        'admin',
-      )
-      .run();
+    await db.insert(users).values({
+      id: crypto.randomUUID(),
+      clientId: id,
+      email: body.adminEmail.toLowerCase().trim(),
+      passwordHash: pwHash,
+      firstName: (body.adminFirstName || 'Institution').trim(),
+      lastName: (body.adminLastName || 'Admin').trim(),
+      role: 'admin',
+      mustResetPassword: 1,
+    });
 
     c.executionCtx.waitUntil(
       sendEdaiEmail(c.env, {
@@ -655,55 +726,56 @@ app.patch('/api/clients/:id/subscription', async (c) => {
     days?: number;
   }>();
 
-  const existing = await c.env.DB.prepare('SELECT id, name FROM clients WHERE id = ?')
-    .bind(clientId)
-    .first<{ id: string; name: string }>();
+  const db = getDb(c.env.DB);
+  const existing = await db
+    .select({ id: clients.id, name: clients.name })
+    .from(clients)
+    .where(eq(clients.id, clientId))
+    .get();
   if (!existing) return c.json({ error: 'Institution not found' }, 404);
 
   if (body.action === 'activate_yearly') {
     const plan = body.plan || 'campus_yearly';
-    await c.env.DB.prepare(
-      `UPDATE clients
-       SET is_active = 1,
-           subscription_status = 'active',
-           subscription_plan = ?,
-           subscription_ends_at = datetime('now', '+365 days'),
-           disabled_at = NULL,
-           deletion_scheduled_at = NULL,
-           final_export_emailed_at = NULL,
-           updated_at = datetime('now')
-       WHERE id = ?`,
-    )
-      .bind(plan, clientId)
-      .run();
+    await db
+      .update(clients)
+      .set({
+        isActive: 1,
+        subscriptionStatus: 'active',
+        subscriptionPlan: plan,
+        subscriptionEndsAt: sql`datetime('now', '+365 days')`,
+        disabledAt: null,
+        deletionScheduledAt: null,
+        finalExportEmailedAt: null,
+        updatedAt: sql`datetime('now')`,
+      })
+      .where(eq(clients.id, clientId));
   } else if (body.action === 'extend_trial') {
     const days = Math.max(1, Math.min(90, body.days || 14));
-    await c.env.DB.prepare(
-      `UPDATE clients
-       SET is_active = 1,
-           subscription_status = 'trial',
-           subscription_plan = 'trial',
-           trial_ends_at = datetime('now', '+' || ? || ' days'),
-           disabled_at = NULL,
-           deletion_scheduled_at = NULL,
-           final_export_emailed_at = NULL,
-           updated_at = datetime('now')
-       WHERE id = ?`,
-    )
-      .bind(days, clientId)
-      .run();
+    const trialMod = `+${days} days`;
+    await db
+      .update(clients)
+      .set({
+        isActive: 1,
+        subscriptionStatus: 'trial',
+        subscriptionPlan: 'trial',
+        trialEndsAt: sql`datetime('now', ${trialMod})`,
+        disabledAt: null,
+        deletionScheduledAt: null,
+        finalExportEmailedAt: null,
+        updatedAt: sql`datetime('now')`,
+      })
+      .where(eq(clients.id, clientId));
   } else if (body.action === 'disable') {
-    await c.env.DB.prepare(
-      `UPDATE clients
-       SET is_active = 0,
-           subscription_status = 'expired',
-           disabled_at = COALESCE(disabled_at, datetime('now')),
-           deletion_scheduled_at = COALESCE(deletion_scheduled_at, datetime('now', '+60 days')),
-           updated_at = datetime('now')
-       WHERE id = ?`,
-    )
-      .bind(clientId)
-      .run();
+    await db
+      .update(clients)
+      .set({
+        isActive: 0,
+        subscriptionStatus: 'expired',
+        disabledAt: sql`COALESCE(${clients.disabledAt}, datetime('now'))`,
+        deletionScheduledAt: sql`COALESCE(${clients.deletionScheduledAt}, datetime('now', '+60 days'))`,
+        updatedAt: sql`datetime('now')`,
+      })
+      .where(eq(clients.id, clientId));
   } else {
     return c.json({ error: 'Invalid subscription action' }, 400);
   }
@@ -834,9 +906,12 @@ app.post('/api/institution/subscription/request', async (c) => {
     .catch(() => ({}));
   const sub = await syncAndGetInstitutionSubscription(c.env.DB, user.clientId);
 
-  const { results: superAdmins } = await c.env.DB.prepare(
-    `SELECT email FROM users WHERE role = 'super_admin' AND is_active = 1`,
-  ).all<{ email: string }>();
+  const db = getDb(c.env.DB);
+  const superAdmins = await db
+    .select({ email: users.email })
+    .from(users)
+    .where(and(eq(users.role, 'super_admin'), eq(users.isActive, 1)))
+    .all();
 
   for (const sa of superAdmins) {
     await sendEdaiEmail(c.env, {
@@ -863,9 +938,12 @@ app.get('/api/institution', async (c) => {
   if (!['admin', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
   const targetClientId = user.role === 'super_admin' ? c.req.query('clientId') || user.clientId : user.clientId;
   if (!targetClientId) return c.json({ error: 'clientId required' }, 400);
-  const row = await c.env.DB.prepare('SELECT id, name, code, is_active FROM clients WHERE id = ?')
-    .bind(targetClientId)
-    .first();
+  const db = getDb(c.env.DB);
+  const row = await db
+    .select({ id: clients.id, name: clients.name, code: clients.code, is_active: clients.isActive })
+    .from(clients)
+    .where(eq(clients.id, targetClientId))
+    .get();
   if (!row) return c.json({ error: 'Institution not found' }, 404);
   return c.json({ institution: row });
 });
@@ -876,9 +954,8 @@ app.patch('/api/institution', async (c) => {
   const body = await c.req.json<{ clientId?: string; name: string }>();
   const targetClientId = user.role === 'super_admin' ? body.clientId || user.clientId : user.clientId;
   if (!targetClientId || !body.name?.trim()) return c.json({ error: 'name is required' }, 400);
-  await c.env.DB.prepare('UPDATE clients SET name = ? WHERE id = ?')
-    .bind(body.name.trim(), targetClientId)
-    .run();
+  const db = getDb(c.env.DB);
+  await db.update(clients).set({ name: body.name.trim() }).where(eq(clients.id, targetClientId));
   return c.json({ ok: true, name: body.name.trim() });
 });
 
@@ -889,16 +966,24 @@ app.get('/api/settings', async (c) => {
   if (!targetClientId) return c.json({ error: 'clientId required' }, 400);
   if (user.role !== 'super_admin' && targetClientId !== user.clientId) return c.json({ error: 'Forbidden' }, 403);
 
-  const row = await c.env.DB.prepare('SELECT client_id, groq_api_key, groq_model_name, socratic_default FROM client_settings WHERE client_id = ?')
-    .bind(targetClientId)
-    .first<{ client_id: string; groq_api_key: string | null; groq_model_name: string; socratic_default: number }>();
+  const db = getDb(c.env.DB);
+  const row = await db
+    .select({
+      clientId: clientSettings.clientId,
+      groqApiKey: clientSettings.groqApiKey,
+      groqModelName: clientSettings.groqModelName,
+      socraticDefault: clientSettings.socraticDefault,
+    })
+    .from(clientSettings)
+    .where(eq(clientSettings.clientId, targetClientId))
+    .get();
 
   return c.json({
     clientId: targetClientId,
-    hasGroqKey: Boolean(row?.groq_api_key),
-    groqKeyMasked: row?.groq_api_key ? `••••${row.groq_api_key.slice(-4)}` : null,
-    groqModelName: row?.groq_model_name ?? c.env.DEFAULT_LLM_MODEL,
-    socraticDefault: Boolean(row?.socratic_default),
+    hasGroqKey: Boolean(row?.groqApiKey),
+    groqKeyMasked: row?.groqApiKey ? `••••${row.groqApiKey.slice(-4)}` : null,
+    groqModelName: row?.groqModelName ?? c.env.DEFAULT_LLM_MODEL,
+    socraticDefault: Boolean(row?.socraticDefault),
   });
 });
 
@@ -924,26 +1009,27 @@ app.put('/api/settings', async (c) => {
     }
   }
 
-  await c.env.DB.prepare(
-    `INSERT INTO client_settings (id, client_id, groq_api_key, groq_model_name, socratic_default)
-     VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT(client_id) DO UPDATE SET
-       groq_api_key = COALESCE(?, client_settings.groq_api_key),
-       groq_model_name = COALESCE(?, client_settings.groq_model_name),
-       socratic_default = COALESCE(?, client_settings.socratic_default),
-       updated_at = datetime('now')`,
-  )
-    .bind(
-      crypto.randomUUID(),
-      targetClientId,
-      body.groqApiKey ?? null,
-      body.groqModelName ?? c.env.DEFAULT_LLM_MODEL,
-      body.socraticDefault ? 1 : 0,
-      body.groqApiKey ?? null,
-      body.groqModelName ?? null,
-      body.socraticDefault === undefined ? null : body.socraticDefault ? 1 : 0,
-    )
-    .run();
+  const db = getDb(c.env.DB);
+  await db
+    .insert(clientSettings)
+    .values({
+      id: crypto.randomUUID(),
+      clientId: targetClientId,
+      groqApiKey: body.groqApiKey ?? null,
+      groqModelName: body.groqModelName ?? c.env.DEFAULT_LLM_MODEL,
+      socraticDefault: body.socraticDefault ? 1 : 0,
+    })
+    .onConflictDoUpdate({
+      target: clientSettings.clientId,
+      set: {
+        ...(body.groqApiKey !== undefined ? { groqApiKey: body.groqApiKey } : {}),
+        ...(body.groqModelName !== undefined ? { groqModelName: body.groqModelName } : {}),
+        ...(body.socraticDefault !== undefined
+          ? { socraticDefault: body.socraticDefault ? 1 : 0 }
+          : {}),
+        updatedAt: sql`datetime('now')`,
+      },
+    });
 
   return c.json({ ok: true });
 });
@@ -957,10 +1043,22 @@ app.get('/api/users', async (c) => {
   const clientId = user.role === 'super_admin' ? c.req.query('clientId') || user.clientId : user.clientId;
   if (!clientId) return c.json({ users: [] });
 
-  const { results } = await c.env.DB.prepare(
-    'SELECT id, client_id, email, first_name, last_name, role, phone, is_active, created_at FROM users WHERE client_id = ? ORDER BY created_at DESC',
-  )
-    .bind(clientId)
+  const db = getDb(c.env.DB);
+  const results = await db
+    .select({
+      id: users.id,
+      client_id: users.clientId,
+      email: users.email,
+      first_name: users.firstName,
+      last_name: users.lastName,
+      role: users.role,
+      phone: users.phone,
+      is_active: users.isActive,
+      created_at: users.createdAt,
+    })
+    .from(users)
+    .where(eq(users.clientId, clientId))
+    .orderBy(desc(users.createdAt))
     .all();
   return c.json({ users: results });
 });
@@ -993,11 +1091,12 @@ app.post('/api/users', async (c) => {
     if (sub) {
       const cap = body.role === 'student' ? sub.policy.maxStudents : sub.policy.maxTeachers;
       if (cap !== null) {
-        const countRow = await c.env.DB.prepare(
-          'SELECT COUNT(*) as total FROM users WHERE client_id = ? AND role = ?',
-        )
-          .bind(targetClientId, body.role)
-          .first<{ total: number }>();
+        const db = getDb(c.env.DB);
+        const countRow = await db
+          .select({ total: sql<number>`COUNT(*)` })
+          .from(users)
+          .where(and(eq(users.clientId, targetClientId), eq(users.role, body.role)))
+          .get();
         if ((countRow?.total ?? 0) >= cap) {
           return c.json(
             {
@@ -1012,14 +1111,21 @@ app.post('/api/users', async (c) => {
     }
   }
 
+  const db = getDb(c.env.DB);
   const id = crypto.randomUUID();
   const temporaryPassword = body.password?.trim() || generateTempPassword();
   const pwHash = await hashPassword(temporaryPassword);
-  await c.env.DB.prepare(
-    'INSERT INTO users (id, client_id, email, password_hash, first_name, last_name, role, phone, must_reset_password) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)',
-  )
-    .bind(id, targetClientId, body.email.toLowerCase().trim(), pwHash, body.firstName.trim(), body.lastName.trim(), body.role, body.phone ?? null)
-    .run();
+  await db.insert(users).values({
+    id,
+    clientId: targetClientId,
+    email: body.email.toLowerCase().trim(),
+    passwordHash: pwHash,
+    firstName: body.firstName.trim(),
+    lastName: body.lastName.trim(),
+    role: body.role,
+    phone: body.phone ?? null,
+    mustResetPassword: 1,
+  });
 
   c.executionCtx.waitUntil(
     sendEdaiEmail(c.env, {
@@ -1037,13 +1143,23 @@ app.post('/api/notifications/push-token', async (c) => {
   const body = await c.req.json<{ token: string; platform?: string }>();
   if (!body.token?.trim()) return c.json({ error: 'Push token required' }, 400);
 
-  await c.env.DB.prepare(
-    `INSERT INTO expo_push_tokens (id, user_id, token, platform)
-     VALUES (?, ?, ?, ?)
-     ON CONFLICT(token) DO UPDATE SET user_id = ?, platform = ?, updated_at = datetime('now')`,
-  )
-    .bind(crypto.randomUUID(), user.id, body.token.trim(), body.platform || 'ios', user.id, body.platform || 'ios')
-    .run();
+  const db = getDb(c.env.DB);
+  await db
+    .insert(expoPushTokens)
+    .values({
+      id: crypto.randomUUID(),
+      userId: user.id,
+      token: body.token.trim(),
+      platform: body.platform || 'ios',
+    })
+    .onConflictDoUpdate({
+      target: expoPushTokens.token,
+      set: {
+        userId: user.id,
+        platform: body.platform || 'ios',
+        updatedAt: sql`datetime('now')`,
+      },
+    });
   return c.json({ ok: true });
 });
 
@@ -1072,11 +1188,12 @@ app.post('/api/users/bulk', async (c) => {
       );
     }
     if (sub && sub.policy.maxStudents !== null) {
-      const countRow = await c.env.DB.prepare(
-        "SELECT COUNT(*) as total FROM users WHERE client_id = ? AND role = 'student'",
-      )
-        .bind(user.clientId)
-        .first<{ total: number }>();
+      const db = getDb(c.env.DB);
+      const countRow = await db
+        .select({ total: sql<number>`COUNT(*)` })
+        .from(users)
+        .where(and(eq(users.clientId, user.clientId), eq(users.role, 'student')))
+        .get();
       const remaining = Math.max(0, sub.policy.maxStudents - (countRow?.total ?? 0));
       if (remaining === 0 || rows.length > remaining) {
         return c.json(
@@ -1097,6 +1214,7 @@ app.post('/api/users/bulk', async (c) => {
   const created: Array<{ email: string; firstName: string; lastName: string; temporaryPassword: string }> = [];
   const skipped: Array<{ email: string; reason: string }> = [];
 
+  const db = getDb(c.env.DB);
   for (const r of rows) {
     const email = (r.email || '').toLowerCase().trim();
     const firstName = (r.firstName || '').trim();
@@ -1105,18 +1223,24 @@ app.post('/api/users/bulk', async (c) => {
       skipped.push({ email: email || '(missing)', reason: 'Missing email or firstName' });
       continue;
     }
-    const existing = await c.env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first();
+    const existing = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).get();
     if (existing) {
       skipped.push({ email, reason: 'Already exists' });
       continue;
     }
     const temporaryPassword = generateTempPassword();
     const pwHash = await hashPassword(temporaryPassword);
-    await c.env.DB.prepare(
-      'INSERT INTO users (id, client_id, email, password_hash, first_name, last_name, role, phone, must_reset_password) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)',
-    )
-      .bind(crypto.randomUUID(), user.clientId, email, pwHash, firstName, lastName, 'student', r.phone?.trim() || null)
-      .run();
+    await db.insert(users).values({
+      id: crypto.randomUUID(),
+      clientId: user.clientId,
+      email,
+      passwordHash: pwHash,
+      firstName,
+      lastName,
+      role: 'student',
+      phone: r.phone?.trim() || null,
+      mustResetPassword: 1,
+    });
 
     created.push({ email, firstName, lastName, temporaryPassword });
     c.executionCtx.waitUntil(
@@ -1150,11 +1274,16 @@ app.post('/api/parents/link', async (c) => {
   const body = await c.req.json<{ parentId: string; studentId: string }>();
   if (!body.parentId || !body.studentId) return c.json({ error: 'parentId and studentId required' }, 400);
 
-  await c.env.DB.prepare(
-    'INSERT OR IGNORE INTO parent_student_links (id, client_id, parent_id, student_id) VALUES (?, ?, ?, ?)',
-  )
-    .bind(crypto.randomUUID(), user.clientId, body.parentId, body.studentId)
-    .run();
+  const db = getDb(c.env.DB);
+  await db
+    .insert(parentStudentLinks)
+    .values({
+      id: crypto.randomUUID(),
+      clientId: user.clientId,
+      parentId: body.parentId,
+      studentId: body.studentId,
+    })
+    .onConflictDoNothing();
 
   await writeAuditLog(c.env.DB, {
     clientId: user.clientId,
@@ -1170,25 +1299,21 @@ app.post('/api/parents/link', async (c) => {
 
 app.get('/api/parents/children', async (c) => {
   const user = c.get('user');
-  const { results } = await c.env.DB.prepare(
-    `SELECT u.id, u.first_name, u.last_name, u.email,
-      (SELECT COUNT(*) FROM attendance_records ar WHERE ar.student_id = u.id) as total_att,
-      (SELECT COUNT(*) FROM attendance_records ar WHERE ar.student_id = u.id AND ar.status IN ('present', 'late', 'excused')) as present_att,
-      (SELECT AVG(CAST(score AS REAL) / NULLIF(total, 0) * 100) FROM quiz_attempts qa WHERE qa.student_id = u.id) as quiz_avg
-     FROM parent_student_links psl
-     JOIN users u ON u.id = psl.student_id
-     WHERE psl.parent_id = ?`,
-  )
-    .bind(user.id)
-    .all<{
-      id: string;
-      first_name: string;
-      last_name: string;
-      email: string;
-      total_att: number;
-      present_att: number;
-      quiz_avg: number | null;
-    }>();
+  const db = getDb(c.env.DB);
+  const results = await db
+    .select({
+      id: users.id,
+      first_name: users.firstName,
+      last_name: users.lastName,
+      email: users.email,
+      total_att: sql<number>`(SELECT COUNT(*) FROM ${attendanceRecords} WHERE ${attendanceRecords.studentId} = ${users.id})`,
+      present_att: sql<number>`(SELECT COUNT(*) FROM ${attendanceRecords} WHERE ${attendanceRecords.studentId} = ${users.id} AND ${attendanceRecords.status} IN ('present', 'late', 'excused'))`,
+      quiz_avg: sql<number | null>`(SELECT AVG(CAST(${quizAttempts.score} AS REAL) / NULLIF(${quizAttempts.total}, 0) * 100) FROM ${quizAttempts} WHERE ${quizAttempts.studentId} = ${users.id})`,
+    })
+    .from(parentStudentLinks)
+    .innerJoin(users, eq(users.id, parentStudentLinks.studentId))
+    .where(eq(parentStudentLinks.parentId, user.id))
+    .all();
 
   return c.json({
     children: results.map((ch) => ({
@@ -1208,19 +1333,34 @@ app.patch('/api/users/:id', async (c) => {
   const canEdit = ['admin', 'super_admin'].includes(user.role) || (user.role === 'teacher' && perms.includes('onboard_edit_students'));
   if (!canEdit) return c.json({ error: 'Forbidden' }, 403);
 
-  const target = await c.env.DB.prepare('SELECT id, client_id, email, first_name, last_name, role FROM users WHERE id = ?')
-    .bind(targetId)
-    .first<{ id: string; client_id: string | null; email: string; first_name: string; last_name: string; role: UserRole }>();
+  const db = getDb(c.env.DB);
+  const target = await db
+    .select({
+      id: users.id,
+      client_id: users.clientId,
+      email: users.email,
+      first_name: users.firstName,
+      last_name: users.lastName,
+      role: users.role,
+    })
+    .from(users)
+    .where(eq(users.id, targetId))
+    .get();
   if (!target) return c.json({ error: 'Member not found' }, 404);
   if (user.role !== 'super_admin' && target.client_id !== user.clientId) return c.json({ error: 'Forbidden' }, 403);
   if (user.role === 'teacher' && target.role !== 'student') return c.json({ error: 'Teachers can only edit student details' }, 403);
 
   const body = await c.req.json<{ firstName?: string; lastName?: string; phone?: string; dateOfBirth?: string; address?: string }>();
-  await c.env.DB.prepare(
-    'UPDATE users SET first_name = COALESCE(?, first_name), last_name = COALESCE(?, last_name), phone = COALESCE(?, phone), date_of_birth = COALESCE(?, date_of_birth), address = COALESCE(?, address) WHERE id = ?',
-  )
-    .bind(body.firstName?.trim() ?? null, body.lastName?.trim() ?? null, body.phone?.trim() ?? null, body.dateOfBirth?.trim() ?? null, body.address?.trim() ?? null, targetId)
-    .run();
+  await db
+    .update(users)
+    .set({
+      ...(body.firstName?.trim() ? { firstName: body.firstName.trim() } : {}),
+      ...(body.lastName?.trim() ? { lastName: body.lastName.trim() } : {}),
+      ...(body.phone?.trim() ? { phone: body.phone.trim() } : {}),
+      ...(body.dateOfBirth?.trim() ? { dateOfBirth: body.dateOfBirth.trim() } : {}),
+      ...(body.address?.trim() ? { address: body.address.trim() } : {}),
+    })
+    .where(eq(users.id, targetId));
 
   if (target.client_id) {
     await writeAuditLog(c.env.DB, {
@@ -1243,16 +1383,26 @@ app.patch('/api/users/:id/status', async (c) => {
   const canToggle = ['admin', 'super_admin'].includes(user.role) || (user.role === 'teacher' && perms.includes('manage_student_status'));
   if (!canToggle) return c.json({ error: 'Forbidden' }, 403);
 
-  const target = await c.env.DB.prepare('SELECT id, client_id, email, first_name, last_name, role FROM users WHERE id = ?')
-    .bind(targetId)
-    .first<{ id: string; client_id: string | null; email: string; first_name: string; last_name: string; role: UserRole }>();
+  const db = getDb(c.env.DB);
+  const target = await db
+    .select({
+      id: users.id,
+      client_id: users.clientId,
+      email: users.email,
+      first_name: users.firstName,
+      last_name: users.lastName,
+      role: users.role,
+    })
+    .from(users)
+    .where(eq(users.id, targetId))
+    .get();
   if (!target) return c.json({ error: 'Member not found' }, 404);
   if (target.id === user.id) return c.json({ error: 'Cannot disable your own account' }, 400);
   if (user.role !== 'super_admin' && target.client_id !== user.clientId) return c.json({ error: 'Forbidden' }, 403);
   if (user.role === 'teacher' && target.role !== 'student') return c.json({ error: 'Teachers can only manage student status' }, 403);
 
   const body = await c.req.json<{ isActive: boolean }>();
-  await c.env.DB.prepare('UPDATE users SET is_active = ? WHERE id = ?').bind(body.isActive ? 1 : 0, targetId).run();
+  await db.update(users).set({ isActive: body.isActive ? 1 : 0 }).where(eq(users.id, targetId));
 
   if (target.client_id) {
     await writeAuditLog(c.env.DB, {
@@ -1274,16 +1424,26 @@ app.delete('/api/users/:id', async (c) => {
   const canDelete = ['admin', 'super_admin'].includes(user.role) || (user.role === 'teacher' && perms.includes('manage_student_status'));
   if (!canDelete) return c.json({ error: 'Forbidden' }, 403);
 
-  const target = await c.env.DB.prepare('SELECT id, client_id, email, first_name, last_name, role FROM users WHERE id = ?')
-    .bind(targetId)
-    .first<{ id: string; client_id: string | null; email: string; first_name: string; last_name: string; role: UserRole }>();
+  const db = getDb(c.env.DB);
+  const target = await db
+    .select({
+      id: users.id,
+      client_id: users.clientId,
+      email: users.email,
+      first_name: users.firstName,
+      last_name: users.lastName,
+      role: users.role,
+    })
+    .from(users)
+    .where(eq(users.id, targetId))
+    .get();
   if (!target) return c.json({ error: 'Member not found' }, 404);
   if (target.id === user.id) return c.json({ error: 'Cannot delete your own account' }, 400);
   if (user.role !== 'super_admin' && target.client_id !== user.clientId) return c.json({ error: 'Forbidden' }, 403);
   if (user.role === 'teacher' && target.role !== 'student') return c.json({ error: 'Teachers can only remove students' }, 403);
 
-  await c.env.DB.prepare('DELETE FROM group_members WHERE user_id = ?').bind(targetId).run();
-  await c.env.DB.prepare('DELETE FROM users WHERE id = ?').bind(targetId).run();
+  await db.delete(groupMembers).where(eq(groupMembers.userId, targetId));
+  await db.delete(users).where(eq(users.id, targetId));
 
   if (target.client_id) {
     await writeAuditLog(c.env.DB, {
@@ -1307,32 +1467,35 @@ app.get('/api/org-units', async (c) => {
   const clientId = user.role === 'super_admin' ? c.req.query('clientId') || user.clientId : user.clientId;
   if (!clientId) return c.json({ units: [] });
 
-  const { results } = await c.env.DB.prepare(
-    `SELECT ug.*,
-      (SELECT first_name || ' ' || last_name FROM users u WHERE u.id = ug.head_user_id) as head_name,
-      (SELECT COUNT(*) FROM group_members gm WHERE gm.group_id = ug.id) as member_count
-     FROM user_groups ug
-     WHERE ug.client_id = ?
-     ORDER BY ug.created_at DESC`,
-  )
-    .bind(clientId)
-    .all<{
-      id: string;
-      name: string;
-      unit_type: string;
-      head_user_id: string | null;
-      head_name: string | null;
-      head_permissions_json: string;
-      member_count: number;
-    }>();
+  const db = getDb(c.env.DB);
+  const results = await db
+    .select({
+      id: userGroups.id,
+      client_id: userGroups.clientId,
+      name: userGroups.name,
+      description: userGroups.description,
+      unit_type: userGroups.unitType,
+      parent_group_id: userGroups.parentGroupId,
+      head_user_id: userGroups.headUserId,
+      head_permissions_json: userGroups.headPermissionsJson,
+      created_at: userGroups.createdAt,
+      head_name: sql<string | null>`(SELECT ${users.firstName} || ' ' || ${users.lastName} FROM ${users} WHERE ${users.id} = ${userGroups.headUserId})`,
+      member_count: sql<number>`(SELECT COUNT(*) FROM ${groupMembers} WHERE ${groupMembers.groupId} = ${userGroups.id})`,
+    })
+    .from(userGroups)
+    .where(eq(userGroups.clientId, clientId))
+    .orderBy(desc(userGroups.createdAt))
+    .all();
 
-  const { results: memberships } = await c.env.DB.prepare(
-    `SELECT gm.group_id, gm.user_id FROM group_members gm
-     JOIN user_groups ug ON ug.id = gm.group_id
-     WHERE ug.client_id = ?`,
-  )
-    .bind(clientId)
-    .all<{ group_id: string; user_id: string }>();
+  const memberships = await db
+    .select({
+      group_id: groupMembers.groupId,
+      user_id: groupMembers.userId,
+    })
+    .from(groupMembers)
+    .innerJoin(userGroups, eq(userGroups.id, groupMembers.groupId))
+    .where(eq(userGroups.clientId, clientId))
+    .all();
 
   const membersByGroup = new Map<string, string[]>();
   for (const m of memberships) {
@@ -1366,13 +1529,17 @@ app.post('/api/org-units', async (c) => {
   const body = await c.req.json<{ name: string; unitType?: string; headUserId?: string | null; permissions?: string[] }>();
   if (!body.name?.trim()) return c.json({ error: 'Unit name is required' }, 400);
 
+  const db = getDb(c.env.DB);
   const id = crypto.randomUUID();
   const permsJson = JSON.stringify(body.permissions || []);
-  await c.env.DB.prepare(
-    'INSERT INTO user_groups (id, client_id, name, unit_type, head_user_id, head_permissions_json) VALUES (?, ?, ?, ?, ?, ?)',
-  )
-    .bind(id, user.clientId, body.name.trim(), body.unitType || 'class', body.headUserId ?? null, permsJson)
-    .run();
+  await db.insert(userGroups).values({
+    id,
+    clientId: user.clientId,
+    name: body.name.trim(),
+    unitType: body.unitType || 'class',
+    headUserId: body.headUserId ?? null,
+    headPermissionsJson: permsJson,
+  });
 
   await writeAuditLog(c.env.DB, {
     clientId: user.clientId,
@@ -1392,9 +1559,12 @@ app.patch('/api/org-units/:id', async (c) => {
   if (!['admin', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
   const id = c.req.param('id');
 
-  const existing = await c.env.DB.prepare('SELECT id, client_id, name FROM user_groups WHERE id = ?')
-    .bind(id)
-    .first<{ id: string; client_id: string; name: string }>();
+  const db = getDb(c.env.DB);
+  const existing = await db
+    .select({ id: userGroups.id, client_id: userGroups.clientId, name: userGroups.name })
+    .from(userGroups)
+    .where(eq(userGroups.id, id))
+    .get();
   if (!existing) return c.json({ error: 'Unit not found' }, 404);
   if (user.role !== 'super_admin' && existing.client_id !== user.clientId) return c.json({ error: 'Forbidden' }, 403);
 
@@ -1406,27 +1576,23 @@ app.patch('/api/org-units/:id', async (c) => {
     memberIds?: string[];
   }>();
 
-  await c.env.DB.prepare(
-    `UPDATE user_groups SET
-      name = COALESCE(?, name),
-      unit_type = COALESCE(?, unit_type),
-      head_user_id = ?,
-      head_permissions_json = COALESCE(?, head_permissions_json)
-     WHERE id = ?`,
-  )
-    .bind(
-      body.name?.trim() ?? null,
-      body.unitType ?? null,
-      body.headUserId === undefined ? null : body.headUserId,
-      body.permissions ? JSON.stringify(body.permissions) : null,
-      id,
-    )
-    .run();
+  await db
+    .update(userGroups)
+    .set({
+      ...(body.name?.trim() ? { name: body.name.trim() } : {}),
+      ...(body.unitType ? { unitType: body.unitType } : {}),
+      headUserId: body.headUserId === undefined ? null : body.headUserId,
+      ...(body.permissions ? { headPermissionsJson: JSON.stringify(body.permissions) } : {}),
+    })
+    .where(eq(userGroups.id, id));
 
   if (Array.isArray(body.memberIds)) {
-    await c.env.DB.prepare('DELETE FROM group_members WHERE group_id = ?').bind(id).run();
+    await db.delete(groupMembers).where(eq(groupMembers.groupId, id));
     for (const uid of body.memberIds) {
-      await c.env.DB.prepare('INSERT OR IGNORE INTO group_members (group_id, user_id) VALUES (?, ?)').bind(id, uid).run();
+      await db
+        .insert(groupMembers)
+        .values({ id: crypto.randomUUID(), groupId: id, userId: uid })
+        .onConflictDoNothing();
     }
   }
 
@@ -1452,24 +1618,26 @@ app.get('/api/analytics/institution', async (c) => {
   const clientId = user.role === 'super_admin' ? c.req.query('clientId') || user.clientId : user.clientId;
   if (!clientId) return c.json({ summary: {}, attendanceBreakdown: {}, leaveBreakdown: {}, unitStats: [] });
 
+  const db = getDb(c.env.DB);
   const groupId = c.req.query('groupId') || '';
 
   const userRows = groupId
-    ? await c.env.DB.prepare(
-        `SELECT u.role, u.is_active FROM users u
-         JOIN group_members gm ON gm.user_id = u.id
-         WHERE u.client_id = ? AND gm.group_id = ?`,
-      )
-        .bind(clientId, groupId)
-        .all<{ role: string; is_active: number }>()
-    : await c.env.DB.prepare('SELECT role, is_active FROM users WHERE client_id = ?')
-        .bind(clientId)
-        .all<{ role: string; is_active: number }>();
+    ? await db
+        .select({ role: users.role, is_active: users.isActive })
+        .from(users)
+        .innerJoin(groupMembers, eq(groupMembers.userId, users.id))
+        .where(and(eq(users.clientId, clientId), eq(groupMembers.groupId, groupId)))
+        .all()
+    : await db
+        .select({ role: users.role, is_active: users.isActive })
+        .from(users)
+        .where(eq(users.clientId, clientId))
+        .all();
 
   let activeStudents = 0;
   let disabledStudents = 0;
   let totalStaff = 0;
-  for (const r of userRows.results) {
+  for (const r of userRows) {
     if (r.role === 'student' || r.role === 'parent') {
       if (r.is_active) activeStudents++;
       else disabledStudents++;
@@ -1479,46 +1647,54 @@ app.get('/api/analytics/institution', async (c) => {
   }
 
   const attRows = groupId
-    ? await c.env.DB.prepare(
-        `SELECT ar.status, COUNT(*) as cnt FROM attendance_records ar
-         JOIN group_members gm ON gm.user_id = ar.student_id
-         WHERE ar.client_id = ? AND gm.group_id = ?
-         GROUP BY ar.status`,
-      )
-        .bind(clientId, groupId)
-        .all<{ status: string; cnt: number }>()
-    : await c.env.DB.prepare('SELECT status, COUNT(*) as cnt FROM attendance_records WHERE client_id = ? GROUP BY status')
-        .bind(clientId)
-        .all<{ status: string; cnt: number }>();
+    ? await db
+        .select({ status: attendanceRecords.status, cnt: sql<number>`COUNT(*)` })
+        .from(attendanceRecords)
+        .innerJoin(groupMembers, eq(groupMembers.userId, attendanceRecords.studentId))
+        .where(and(eq(attendanceRecords.clientId, clientId), eq(groupMembers.groupId, groupId)))
+        .groupBy(attendanceRecords.status)
+        .all()
+    : await db
+        .select({ status: attendanceRecords.status, cnt: sql<number>`COUNT(*)` })
+        .from(attendanceRecords)
+        .where(eq(attendanceRecords.clientId, clientId))
+        .groupBy(attendanceRecords.status)
+        .all();
 
   const attMap: Record<string, number> = { present: 0, absent: 0, late: 0 };
-  for (const a of attRows.results) attMap[a.status] = a.cnt;
+  for (const a of attRows) attMap[a.status] = a.cnt;
 
   const leaveRows = groupId
-    ? await c.env.DB.prepare(
-        `SELECT lr.status, COUNT(*) as cnt FROM leave_requests lr
-         JOIN group_members gm ON gm.user_id = lr.student_id
-         WHERE lr.client_id = ? AND gm.group_id = ?
-         GROUP BY lr.status`,
-      )
-        .bind(clientId, groupId)
-        .all<{ status: string; cnt: number }>()
-    : await c.env.DB.prepare('SELECT status, COUNT(*) as cnt FROM leave_requests WHERE client_id = ? GROUP BY status')
-        .bind(clientId)
-        .all<{ status: string; cnt: number }>();
+    ? await db
+        .select({ status: leaveRequests.status, cnt: sql<number>`COUNT(*)` })
+        .from(leaveRequests)
+        .innerJoin(groupMembers, eq(groupMembers.userId, leaveRequests.studentId))
+        .where(and(eq(leaveRequests.clientId, clientId), eq(groupMembers.groupId, groupId)))
+        .groupBy(leaveRequests.status)
+        .all()
+    : await db
+        .select({ status: leaveRequests.status, cnt: sql<number>`COUNT(*)` })
+        .from(leaveRequests)
+        .where(eq(leaveRequests.clientId, clientId))
+        .groupBy(leaveRequests.status)
+        .all();
 
   const leaveMap: Record<string, number> = { pending: 0, approved: 0, rejected: 0 };
-  for (const l of leaveRows.results) leaveMap[l.status] = l.cnt;
+  for (const l of leaveRows) leaveMap[l.status] = l.cnt;
 
-  const { results: unitRows } = await c.env.DB.prepare(
-    `SELECT ug.id, ug.name, ug.unit_type,
-      (SELECT COUNT(*) FROM group_members gm WHERE gm.group_id = ug.id) as member_count,
-      (SELECT COUNT(*) FROM attendance_records ar JOIN group_members gm2 ON gm2.user_id = ar.student_id WHERE gm2.group_id = ug.id AND ar.status = 'present') as present_cnt,
-      (SELECT COUNT(*) FROM attendance_records ar2 JOIN group_members gm3 ON gm3.user_id = ar2.student_id WHERE gm3.group_id = ug.id) as total_att
-     FROM user_groups ug WHERE ug.client_id = ? ORDER BY ug.name ASC`,
-  )
-    .bind(clientId)
-    .all<{ id: string; name: string; unit_type: string; member_count: number; present_cnt: number; total_att: number }>();
+  const unitRows = await db
+    .select({
+      id: userGroups.id,
+      name: userGroups.name,
+      unit_type: userGroups.unitType,
+      member_count: sql<number>`(SELECT COUNT(*) FROM ${groupMembers} WHERE ${groupMembers.groupId} = ${userGroups.id})`,
+      present_cnt: sql<number>`(SELECT COUNT(*) FROM ${attendanceRecords} ar INNER JOIN ${groupMembers} gm2 ON gm2.user_id = ar.student_id WHERE gm2.group_id = ${userGroups.id} AND ar.status = 'present')`,
+      total_att: sql<number>`(SELECT COUNT(*) FROM ${attendanceRecords} ar2 INNER JOIN ${groupMembers} gm3 ON gm3.user_id = ar2.student_id WHERE gm3.group_id = ${userGroups.id})`,
+    })
+    .from(userGroups)
+    .where(eq(userGroups.clientId, clientId))
+    .orderBy(asc(userGroups.name))
+    .all();
 
   return c.json({
     summary: {
@@ -1570,10 +1746,26 @@ app.get('/api/audit-logs', async (c) => {
       );
     }
   }
-  const { results } = await c.env.DB.prepare(
-    'SELECT * FROM audit_logs WHERE client_id = ? ORDER BY created_at DESC LIMIT 60',
-  )
-    .bind(clientId)
+  if (!clientId) return c.json({ logs: [] });
+  const db = getDb(c.env.DB);
+  const results = await db
+    .select({
+      id: auditLogs.id,
+      client_id: auditLogs.clientId,
+      actor_id: auditLogs.actorId,
+      actor_name: auditLogs.actorName,
+      actor_role: auditLogs.actorRole,
+      action: auditLogs.action,
+      target_type: auditLogs.targetType,
+      target_id: auditLogs.targetId,
+      target_label: auditLogs.targetLabel,
+      details_json: auditLogs.detailsJson,
+      created_at: auditLogs.createdAt,
+    })
+    .from(auditLogs)
+    .where(eq(auditLogs.clientId, clientId))
+    .orderBy(desc(auditLogs.createdAt))
+    .limit(60)
     .all();
   return c.json({ logs: results });
 });
@@ -1585,32 +1777,62 @@ app.get('/api/courses', async (c) => {
   const user = c.get('user');
   if (!user.clientId && user.role !== 'super_admin') return c.json({ courses: [] });
 
+  const db = getDb(c.env.DB);
   if (user.role === 'admin' || user.role === 'super_admin' || user.role === 'teacher') {
     const clientId = user.role === 'super_admin' ? c.req.query('clientId') || user.clientId : user.clientId;
-    const { results } = await c.env.DB.prepare(
-      `SELECT co.*,
-        (SELECT COUNT(*) FROM documents d WHERE d.course_id = co.id) as document_count,
-        (SELECT COUNT(*) FROM issues i WHERE i.course_id = co.id AND i.status = 'open') as open_issues_count
-       FROM courses co WHERE co.client_id = ? ORDER BY co.created_at DESC`,
-    )
-      .bind(clientId)
+    if (!clientId) return c.json({ courses: [] });
+    const results = await db
+      .select({
+        id: courses.id,
+        client_id: courses.clientId,
+        teacher_id: courses.teacherId,
+        title: courses.title,
+        description: courses.description,
+        socratic_mode: courses.socraticMode,
+        is_published: courses.isPublished,
+        created_at: courses.createdAt,
+        updated_at: courses.updatedAt,
+        document_count: sql<number>`(SELECT COUNT(*) FROM ${documents} WHERE ${documents.courseId} = ${courses.id})`,
+        open_issues_count: sql<number>`(SELECT COUNT(*) FROM ${issues} WHERE ${issues.courseId} = ${courses.id} AND ${issues.status} = 'open')`,
+      })
+      .from(courses)
+      .where(eq(courses.clientId, clientId))
+      .orderBy(desc(courses.createdAt))
       .all();
     return c.json({ courses: results });
   }
 
   // Students see published courses assigned directly OR via group_members
-  const { results } = await c.env.DB.prepare(
-    `SELECT DISTINCT co.*,
-      (SELECT COUNT(*) FROM documents d WHERE d.course_id = co.id) as document_count,
-      (SELECT COUNT(*) FROM issues i WHERE i.course_id = co.id AND i.status = 'open') as open_issues_count
-     FROM courses co
-     LEFT JOIN course_assignments ca ON ca.course_id = co.id
-     LEFT JOIN group_members gm ON gm.group_id = ca.group_id
-     WHERE co.client_id = ? AND co.is_published = 1
-       AND (ca.user_id = ? OR gm.user_id = ? OR NOT EXISTS (SELECT 1 FROM course_assignments ca2 WHERE ca2.course_id = co.id))
-     ORDER BY co.created_at DESC`,
-  )
-    .bind(user.clientId, user.id, user.id)
+  if (!user.clientId) return c.json({ courses: [] });
+  const results = await db
+    .selectDistinct({
+      id: courses.id,
+      client_id: courses.clientId,
+      teacher_id: courses.teacherId,
+      title: courses.title,
+      description: courses.description,
+      socratic_mode: courses.socraticMode,
+      is_published: courses.isPublished,
+      created_at: courses.createdAt,
+      updated_at: courses.updatedAt,
+      document_count: sql<number>`(SELECT COUNT(*) FROM ${documents} WHERE ${documents.courseId} = ${courses.id})`,
+      open_issues_count: sql<number>`(SELECT COUNT(*) FROM ${issues} WHERE ${issues.courseId} = ${courses.id} AND ${issues.status} = 'open')`,
+    })
+    .from(courses)
+    .leftJoin(courseAssignments, eq(courseAssignments.courseId, courses.id))
+    .leftJoin(groupMembers, eq(groupMembers.groupId, courseAssignments.groupId))
+    .where(
+      and(
+        eq(courses.clientId, user.clientId),
+        eq(courses.isPublished, 1),
+        or(
+          eq(courseAssignments.userId, user.id),
+          eq(groupMembers.userId, user.id),
+          sql`NOT EXISTS (SELECT 1 FROM ${courseAssignments} ca2 WHERE ca2.course_id = ${courses.id})`,
+        ),
+      ),
+    )
+    .orderBy(desc(courses.createdAt))
     .all();
   return c.json({ courses: results });
 });
@@ -1623,12 +1845,15 @@ app.post('/api/courses', async (c) => {
   const body = await c.req.json<{ title: string; description?: string; socraticMode?: boolean; isPublished?: boolean }>();
   if (!body.title) return c.json({ error: 'title required' }, 400);
 
+  const db = getDb(c.env.DB);
   if (user.role !== 'super_admin') {
     const sub = await syncAndGetInstitutionSubscription(c.env.DB, user.clientId);
     if (sub && sub.policy.maxCourses !== null) {
-      const countRow = await c.env.DB.prepare('SELECT COUNT(*) as total FROM courses WHERE client_id = ?')
-        .bind(user.clientId)
-        .first<{ total: number }>();
+      const countRow = await db
+        .select({ total: sql<number>`COUNT(*)` })
+        .from(courses)
+        .where(eq(courses.clientId, user.clientId))
+        .get();
       if ((countRow?.total ?? 0) >= sub.policy.maxCourses) {
         return c.json(
           {
@@ -1643,11 +1868,15 @@ app.post('/api/courses', async (c) => {
   }
 
   const id = crypto.randomUUID();
-  await c.env.DB.prepare(
-    'INSERT INTO courses (id, client_id, teacher_id, title, description, socratic_mode, is_published) VALUES (?, ?, ?, ?, ?, ?, ?)',
-  )
-    .bind(id, user.clientId, user.id, body.title.trim(), body.description ?? '', body.socraticMode ? 1 : 0, body.isPublished ? 1 : 0)
-    .run();
+  await db.insert(courses).values({
+    id,
+    clientId: user.clientId,
+    teacherId: user.id,
+    title: body.title.trim(),
+    description: body.description ?? '',
+    socraticMode: body.socraticMode ? 1 : 0,
+    isPublished: body.isPublished ? 1 : 0,
+  });
   await writeAuditLog(c.env.DB, {
     clientId: user.clientId,
     actor: user,
@@ -1665,24 +1894,18 @@ app.patch('/api/courses/:id', async (c) => {
   const courseId = c.req.param('id');
   const body = await c.req.json<{ title?: string; description?: string; socraticMode?: boolean; isPublished?: boolean }>();
 
-  await c.env.DB.prepare(
-    `UPDATE courses SET
-      title = COALESCE(?, title),
-      description = COALESCE(?, description),
-      socratic_mode = COALESCE(?, socratic_mode),
-      is_published = COALESCE(?, is_published),
-      updated_at = datetime('now')
-     WHERE id = ? AND client_id = ?`,
-  )
-    .bind(
-      body.title ?? null,
-      body.description ?? null,
-      body.socraticMode === undefined ? null : body.socraticMode ? 1 : 0,
-      body.isPublished === undefined ? null : body.isPublished ? 1 : 0,
-      courseId,
-      user.clientId,
-    )
-    .run();
+  if (!user.clientId) return c.json({ error: 'Institution required' }, 400);
+  const db = getDb(c.env.DB);
+  await db
+    .update(courses)
+    .set({
+      ...(body.title !== undefined ? { title: body.title } : {}),
+      ...(body.description !== undefined ? { description: body.description } : {}),
+      ...(body.socraticMode !== undefined ? { socraticMode: body.socraticMode ? 1 : 0 } : {}),
+      ...(body.isPublished !== undefined ? { isPublished: body.isPublished ? 1 : 0 } : {}),
+      updatedAt: sql`datetime('now')`,
+    })
+    .where(and(eq(courses.id, courseId), eq(courses.clientId, user.clientId)));
 
   return c.json({ ok: true });
 });
@@ -1693,10 +1916,25 @@ app.patch('/api/courses/:id', async (c) => {
 app.get('/api/courses/:id/documents', async (c) => {
   const user = c.get('user');
   const courseId = c.req.param('id');
-  const { results } = await c.env.DB.prepare(
-    'SELECT * FROM documents WHERE course_id = ? AND client_id = ? ORDER BY created_at DESC',
-  )
-    .bind(courseId, user.clientId)
+  if (!user.clientId) return c.json({ documents: [] });
+  const db = getDb(c.env.DB);
+  const results = await db
+    .select({
+      id: documents.id,
+      client_id: documents.clientId,
+      course_id: documents.courseId,
+      name: documents.name,
+      storage_provider: documents.storageProvider,
+      storage_key: documents.storageKey,
+      mime_type: documents.mimeType,
+      embedding_status: documents.embeddingStatus,
+      chunk_count: documents.chunkCount,
+      created_at: documents.createdAt,
+      updated_at: documents.updatedAt,
+    })
+    .from(documents)
+    .where(and(eq(documents.courseId, courseId), eq(documents.clientId, user.clientId)))
+    .orderBy(desc(documents.createdAt))
     .all();
   return c.json({ documents: results });
 });
@@ -1718,11 +1956,17 @@ app.post('/api/courses/:id/documents', async (c) => {
   const mimeType = file?.type || 'text/plain';
 
   const uploaded = await putStorageObject(c.env, storageKey, buffer, mimeType);
-  await c.env.DB.prepare(
-    'INSERT INTO documents (id, client_id, course_id, name, storage_provider, storage_key, mime_type, embedding_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-  )
-    .bind(docId, user.clientId, courseId, docName, uploaded.provider, uploaded.key, mimeType, 'processing')
-    .run();
+  const db = getDb(c.env.DB);
+  await db.insert(documents).values({
+    id: docId,
+    clientId: user.clientId,
+    courseId,
+    name: docName,
+    storageProvider: uploaded.provider,
+    storageKey: uploaded.key,
+    mimeType,
+    embeddingStatus: 'processing',
+  });
 
   return c.json({ id: docId, storageProvider: uploaded.provider, storageKey: uploaded.key }, 201);
 });
@@ -1733,9 +1977,13 @@ app.post('/api/documents/:id/ingest', async (c) => {
   const docId = c.req.param('id');
   const body = await c.req.json<{ chunks: Array<{ content: string; pageLabel?: string }> }>();
 
-  const doc = await c.env.DB.prepare('SELECT id, client_id, course_id FROM documents WHERE id = ? AND client_id = ?')
-    .bind(docId, user.clientId)
-    .first<{ id: string; client_id: string; course_id: string }>();
+  if (!user.clientId) return c.json({ error: 'Institution required' }, 400);
+  const db = getDb(c.env.DB);
+  const doc = await db
+    .select({ id: documents.id, client_id: documents.clientId, course_id: documents.courseId })
+    .from(documents)
+    .where(and(eq(documents.id, docId), eq(documents.clientId, user.clientId)))
+    .get();
   if (!doc) return c.json({ error: 'Document not found' }, 404);
 
   const chunks = (body.chunks || []).filter((ch) => ch.content.trim().length > 0);
@@ -1749,11 +1997,15 @@ app.post('/api/documents/:id/ingest', async (c) => {
   const vectors: VectorizeVector[] = [];
   for (let i = 0; i < chunks.length; i++) {
     const chunkId = crypto.randomUUID();
-    await c.env.DB.prepare(
-      'INSERT INTO document_chunks (id, client_id, course_id, document_id, chunk_index, page_label, content) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    )
-      .bind(chunkId, doc.client_id, doc.course_id, doc.id, i, chunks[i].pageLabel ?? null, chunks[i].content)
-      .run();
+    await db.insert(documentChunks).values({
+      id: chunkId,
+      clientId: doc.client_id,
+      courseId: doc.course_id,
+      documentId: doc.id,
+      chunkIndex: i,
+      pageLabel: chunks[i].pageLabel ?? null,
+      content: chunks[i].content,
+    });
 
     vectors.push({
       id: chunkId,
@@ -1767,9 +2019,10 @@ app.post('/api/documents/:id/ingest', async (c) => {
   }
 
   await c.env.VECTORIZE.upsert(vectors);
-  await c.env.DB.prepare("UPDATE documents SET embedding_status = 'completed', chunk_count = ? WHERE id = ?")
-    .bind(chunks.length, doc.id)
-    .run();
+  await db
+    .update(documents)
+    .set({ embeddingStatus: 'completed', chunkCount: chunks.length })
+    .where(eq(documents.id, doc.id));
 
   return c.json({ ok: true, indexedChunks: chunks.length });
 });
@@ -1777,11 +2030,17 @@ app.post('/api/documents/:id/ingest', async (c) => {
 app.get('/api/files/:docId', async (c) => {
   const user = c.get('user');
   const docId = c.req.param('docId');
-  const doc = await c.env.DB.prepare(
-    'SELECT storage_provider, storage_key, name FROM documents WHERE id = ? AND client_id = ?',
-  )
-    .bind(docId, user.clientId)
-    .first<{ storage_provider: string; storage_key: string; name: string }>();
+  if (!user.clientId) return c.json({ error: 'Not found' }, 404);
+  const db = getDb(c.env.DB);
+  const doc = await db
+    .select({
+      storage_provider: documents.storageProvider,
+      storage_key: documents.storageKey,
+      name: documents.name,
+    })
+    .from(documents)
+    .where(and(eq(documents.id, docId), eq(documents.clientId, user.clientId)))
+    .get();
   if (!doc) return c.json({ error: 'Not found' }, 404);
 
   const obj = await getStorageObject(c.env, doc.storage_provider, doc.storage_key);
@@ -1799,19 +2058,25 @@ app.delete('/api/documents/:id', async (c) => {
   const user = c.get('user');
   if (!['admin', 'teacher', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
   const docId = c.req.param('id');
-  const doc = await c.env.DB.prepare('SELECT storage_provider, storage_key FROM documents WHERE id = ? AND client_id = ?')
-    .bind(docId, user.clientId)
-    .first<{ storage_provider: string; storage_key: string }>();
+  if (!user.clientId) return c.json({ error: 'Not found' }, 404);
+  const db = getDb(c.env.DB);
+  const doc = await db
+    .select({ storage_provider: documents.storageProvider, storage_key: documents.storageKey })
+    .from(documents)
+    .where(and(eq(documents.id, docId), eq(documents.clientId, user.clientId)))
+    .get();
   if (!doc) return c.json({ error: 'Not found' }, 404);
 
-  const { results: chunkRows } = await c.env.DB.prepare('SELECT id FROM document_chunks WHERE document_id = ?')
-    .bind(docId)
-    .all<{ id: string }>();
+  const chunkRows = await db
+    .select({ id: documentChunks.id })
+    .from(documentChunks)
+    .where(eq(documentChunks.documentId, docId))
+    .all();
   if (chunkRows.length > 0) {
     await c.env.VECTORIZE.deleteByIds(chunkRows.map((r) => r.id));
   }
   await deleteStorageObject(c.env, doc.storage_provider, doc.storage_key);
-  await c.env.DB.prepare('DELETE FROM documents WHERE id = ?').bind(docId).run();
+  await db.delete(documents).where(eq(documents.id, docId));
   return c.json({ ok: true });
 });
 
@@ -1821,10 +2086,28 @@ app.delete('/api/documents/:id', async (c) => {
 app.get('/api/courses/:id/sessions', async (c) => {
   const user = c.get('user');
   const courseId = c.req.param('id');
-  const { results } = await c.env.DB.prepare(
-    'SELECT * FROM chat_sessions WHERE course_id = ? AND user_id = ? AND client_id = ? ORDER BY updated_at DESC LIMIT 15',
-  )
-    .bind(courseId, user.id, user.clientId)
+  if (!user.clientId) return c.json({ sessions: [] });
+  const db = getDb(c.env.DB);
+  const results = await db
+    .select({
+      id: chatSessions.id,
+      client_id: chatSessions.clientId,
+      course_id: chatSessions.courseId,
+      user_id: chatSessions.userId,
+      title: chatSessions.title,
+      created_at: chatSessions.createdAt,
+      updated_at: chatSessions.updatedAt,
+    })
+    .from(chatSessions)
+    .where(
+      and(
+        eq(chatSessions.courseId, courseId),
+        eq(chatSessions.userId, user.id),
+        eq(chatSessions.clientId, user.clientId),
+      ),
+    )
+    .orderBy(desc(chatSessions.updatedAt))
+    .limit(15)
     .all();
   return c.json({ sessions: results });
 });
@@ -1832,15 +2115,27 @@ app.get('/api/courses/:id/sessions', async (c) => {
 app.get('/api/sessions/:id/messages', async (c) => {
   const user = c.get('user');
   const sessionId = c.req.param('id');
-  const session = await c.env.DB.prepare('SELECT id FROM chat_sessions WHERE id = ? AND user_id = ?')
-    .bind(sessionId, user.id)
-    .first();
+  const db = getDb(c.env.DB);
+  const session = await db
+    .select({ id: chatSessions.id })
+    .from(chatSessions)
+    .where(and(eq(chatSessions.id, sessionId), eq(chatSessions.userId, user.id)))
+    .get();
   if (!session) return c.json({ error: 'Not found' }, 404);
 
-  const { results } = await c.env.DB.prepare(
-    'SELECT * FROM chat_messages WHERE session_id = ? ORDER BY created_at ASC',
-  )
-    .bind(sessionId)
+  const results = await db
+    .select({
+      id: chatMessages.id,
+      session_id: chatMessages.sessionId,
+      sender_type: chatMessages.senderType,
+      content: chatMessages.content,
+      citations_json: chatMessages.citationsJson,
+      confidence_score: chatMessages.confidenceScore,
+      created_at: chatMessages.createdAt,
+    })
+    .from(chatMessages)
+    .where(eq(chatMessages.sessionId, sessionId))
+    .orderBy(asc(chatMessages.createdAt))
     .all();
   return c.json({ messages: results });
 });
@@ -1852,25 +2147,43 @@ app.post('/api/courses/:id/chat', async (c) => {
   const body = await c.req.json<{ sessionId?: string; message: string; socraticOverride?: boolean }>();
   if (!body.message?.trim()) return c.json({ error: 'message required' }, 400);
 
-  const course = await c.env.DB.prepare('SELECT id, title, socratic_mode FROM courses WHERE id = ? AND client_id = ?')
-    .bind(courseId, user.clientId)
-    .first<{ id: string; title: string; socratic_mode: number }>();
+  const db = getDb(c.env.DB);
+  const course = await db
+    .select({ id: courses.id, title: courses.title, socratic_mode: courses.socraticMode })
+    .from(courses)
+    .where(and(eq(courses.id, courseId), eq(courses.clientId, user.clientId)))
+    .get();
   if (!course) return c.json({ error: 'Course not found' }, 404);
 
-  const settings = await c.env.DB.prepare('SELECT groq_api_key, groq_model_name FROM client_settings WHERE client_id = ?')
-    .bind(user.clientId)
-    .first<{ groq_api_key: string | null; groq_model_name: string }>();
+  const settings = await db
+    .select({ groq_api_key: clientSettings.groqApiKey, groq_model_name: clientSettings.groqModelName })
+    .from(clientSettings)
+    .where(eq(clientSettings.clientId, user.clientId))
+    .get();
 
   let sessionId = body.sessionId;
   if (!sessionId) {
     sessionId = crypto.randomUUID();
-    await c.env.DB.prepare('INSERT INTO chat_sessions (id, client_id, course_id, user_id, title) VALUES (?, ?, ?, ?, ?)')
-      .bind(sessionId, user.clientId, courseId, user.id, body.message.trim().slice(0, 60))
+    await db
+      .insert(chatSessions)
+      .values({
+        id: sessionId,
+        clientId: user.clientId,
+        courseId,
+        userId: user.id,
+        title: body.message.trim().slice(0, 60),
+      })
       .run();
   }
 
-  await c.env.DB.prepare("INSERT INTO chat_messages (id, session_id, sender_type, content) VALUES (?, ?, 'user', ?)")
-    .bind(crypto.randomUUID(), sessionId, body.message.trim())
+  await db
+    .insert(chatMessages)
+    .values({
+      id: crypto.randomUUID(),
+      sessionId,
+      senderType: 'user',
+      content: body.message.trim(),
+    })
     .run();
 
   // Vectorize retrieval
@@ -1880,15 +2193,18 @@ app.post('/api/courses/:id/chat', async (c) => {
 
   let citations: RagCitation[] = [];
   if (matches.length > 0) {
-    const placeholders = matches.map(() => '?').join(',');
-    const { results: chunkRows } = await c.env.DB.prepare(
-      `SELECT dc.id, dc.document_id, dc.page_label, dc.content, d.name as document_name
-       FROM document_chunks dc
-       JOIN documents d ON d.id = dc.document_id
-       WHERE dc.id IN (${placeholders})`,
-    )
-      .bind(...matches.map((m) => m.id))
-      .all<{ id: string; document_id: string; page_label: string | null; content: string; document_name: string }>();
+    const chunkRows = await db
+      .select({
+        id: documentChunks.id,
+        document_id: documentChunks.documentId,
+        page_label: documentChunks.pageLabel,
+        content: documentChunks.content,
+        document_name: documents.name,
+      })
+      .from(documentChunks)
+      .innerJoin(documents, eq(documents.id, documentChunks.documentId))
+      .where(inArray(documentChunks.id, matches.map((m) => m.id)))
+      .all();
 
     const scoreMap = new Map(matches.map((m) => [m.id, m.score]));
     citations = chunkRows.map((row) => ({
@@ -1909,19 +2225,19 @@ app.post('/api/courses/:id/chat', async (c) => {
     // Auto-create Knowledge Gap Issue instead of hallucinating!
     const issueId = crypto.randomUUID();
     autoIssueCode = `GAP-${Math.floor(100 + Math.random() * 900)}`;
-    await c.env.DB.prepare(
-      `INSERT INTO issues (id, code, client_id, course_id, created_by, source, status, title, context_body)
-       VALUES (?, ?, ?, ?, ?, 'auto_rag_gap', 'open', ?, ?)`,
-    )
-      .bind(
-        issueId,
-        autoIssueCode,
-        user.clientId,
+    await db
+      .insert(issues)
+      .values({
+        id: issueId,
+        code: autoIssueCode,
+        clientId: user.clientId,
         courseId,
-        user.id,
-        `Missing syllabus coverage: ${body.message.trim().slice(0, 70)}`,
-        `Student question: "${body.message.trim()}"\nTop RAG similarity: ${(topScore * 100).toFixed(0)}% (below ${(threshold * 100).toFixed(0)}% threshold).`,
-      )
+        createdBy: user.id,
+        source: 'auto_rag_gap',
+        status: 'open',
+        title: `Missing syllabus coverage: ${body.message.trim().slice(0, 70)}`,
+        contextBody: `Student question: "${body.message.trim()}"\nTop RAG similarity: ${(topScore * 100).toFixed(0)}% (below ${(threshold * 100).toFixed(0)}% threshold).`,
+      })
       .run();
 
     assistantReply = `I could not find a verified answer in **${course.title}**'s course materials (top match: ${(topScore * 100).toFixed(0)}%).\n\nTo avoid guessing, I automatically logged Knowledge Gap **#${autoIssueCode}** for your faculty so they can upload notes or provide a verified answer.`;
@@ -1942,12 +2258,22 @@ app.post('/api/courses/:id/chat', async (c) => {
   }
 
   const msgId = crypto.randomUUID();
-  await c.env.DB.prepare(
-    "INSERT INTO chat_messages (id, session_id, sender_type, content, citations_json, confidence_score) VALUES (?, ?, 'assistant', ?, ?, ?)",
-  )
-    .bind(msgId, sessionId, assistantReply, JSON.stringify(relevantCitations), topScore)
+  await db
+    .insert(chatMessages)
+    .values({
+      id: msgId,
+      sessionId,
+      senderType: 'assistant',
+      content: assistantReply,
+      citationsJson: JSON.stringify(relevantCitations),
+      confidenceScore: topScore,
+    })
     .run();
-  await c.env.DB.prepare("UPDATE chat_sessions SET updated_at = datetime('now') WHERE id = ?").bind(sessionId).run();
+  await db
+    .update(chatSessions)
+    .set({ updatedAt: sql`(datetime('now'))` })
+    .where(eq(chatSessions.id, sessionId))
+    .run();
 
   return c.json({
     sessionId,
@@ -1967,24 +2293,37 @@ app.get('/api/issues', async (c) => {
   const courseId = c.req.query('courseId');
   const status = c.req.query('status');
 
-  let sql = `SELECT i.*, co.title as course_title, u.first_name || ' ' || u.last_name as creator_name
-             FROM issues i
-             JOIN courses co ON co.id = i.course_id
-             JOIN users u ON u.id = i.created_by
-             WHERE i.client_id = ?`;
-  const params: unknown[] = [user.clientId];
+  const db = getDb(c.env.DB);
+  const conditions = [eq(issues.clientId, user.clientId ?? '')];
+  if (courseId) conditions.push(eq(issues.courseId, courseId));
+  if (status) conditions.push(eq(issues.status, status));
 
-  if (courseId) {
-    sql += ' AND i.course_id = ?';
-    params.push(courseId);
-  }
-  if (status) {
-    sql += ' AND i.status = ?';
-    params.push(status);
-  }
-  sql += ' ORDER BY i.created_at DESC';
+  const results = await db
+    .select({
+      id: issues.id,
+      code: issues.code,
+      client_id: issues.clientId,
+      course_id: issues.courseId,
+      created_by: issues.createdBy,
+      source: issues.source,
+      status: issues.status,
+      title: issues.title,
+      context_body: issues.contextBody,
+      resolution_answer: issues.resolutionAnswer,
+      resolved_by: issues.resolvedBy,
+      is_indexed_to_rag: issues.isIndexedToRag,
+      created_at: issues.createdAt,
+      updated_at: issues.updatedAt,
+      course_title: courses.title,
+      creator_name: sql<string>`${users.firstName} || ' ' || ${users.lastName}`,
+    })
+    .from(issues)
+    .innerJoin(courses, eq(courses.id, issues.courseId))
+    .innerJoin(users, eq(users.id, issues.createdBy))
+    .where(and(...conditions))
+    .orderBy(desc(issues.createdAt))
+    .all();
 
-  const { results } = await c.env.DB.prepare(sql).bind(...params).all();
   return c.json({ issues: results });
 });
 
@@ -2002,11 +2341,19 @@ app.post('/api/issues', async (c) => {
   const source = user.role === 'teacher' || user.role === 'admin' ? body.source || 'teacher_issue' : 'student_flag';
   const code = source === 'teacher_issue' ? `FAC-${Math.floor(100 + Math.random() * 900)}` : `ISS-${Math.floor(100 + Math.random() * 900)}`;
 
-  await c.env.DB.prepare(
-    `INSERT INTO issues (id, code, client_id, course_id, created_by, source, status, title, context_body)
-     VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?)`,
-  )
-    .bind(id, code, user.clientId, body.courseId, user.id, source, body.title.trim(), body.contextBody.trim())
+  await getDb(c.env.DB)
+    .insert(issues)
+    .values({
+      id,
+      code,
+      clientId: user.clientId,
+      courseId: body.courseId,
+      createdBy: user.id,
+      source,
+      status: 'open',
+      title: body.title.trim(),
+      contextBody: body.contextBody.trim(),
+    })
     .run();
 
   return c.json({ id, code, source }, 201);
@@ -2018,14 +2365,27 @@ app.post('/api/issues/:id/polish', async (c) => {
   const issueId = c.req.param('id');
   const body = await c.req.json<{ draftAnswer: string; indexToRag?: boolean }>();
 
-  const issue = await c.env.DB.prepare('SELECT * FROM issues WHERE id = ? AND client_id = ?')
-    .bind(issueId, user.clientId)
-    .first<{ id: string; code: string; course_id: string; client_id: string; created_by: string | null; title: string; context_body: string }>();
+  const db = getDb(c.env.DB);
+  const issue = await db
+    .select({
+      id: issues.id,
+      code: issues.code,
+      course_id: issues.courseId,
+      client_id: issues.clientId,
+      created_by: issues.createdBy,
+      title: issues.title,
+      context_body: issues.contextBody,
+    })
+    .from(issues)
+    .where(and(eq(issues.id, issueId), eq(issues.clientId, user.clientId ?? '')))
+    .get();
   if (!issue) return c.json({ error: 'Issue not found' }, 404);
 
-  const settings = await c.env.DB.prepare('SELECT groq_api_key, groq_model_name FROM client_settings WHERE client_id = ?')
-    .bind(user.clientId)
-    .first<{ groq_api_key: string | null; groq_model_name: string }>();
+  const settings = await db
+    .select({ groq_api_key: clientSettings.groqApiKey, groq_model_name: clientSettings.groqModelName })
+    .from(clientSettings)
+    .where(eq(clientSettings.clientId, user.clientId ?? ''))
+    .get();
 
   const polished = await callServerLlm(c.env, settings?.groq_api_key, settings?.groq_model_name || c.env.DEFAULT_LLM_MODEL, [
     {
@@ -2047,16 +2407,32 @@ app.post('/api/issues/:id/polish', async (c) => {
     const fullDoc = `# ${issue.title}\n\n${polished}`;
     const [vec] = await embedTexts(c.env, [fullDoc]);
 
-    await c.env.DB.prepare(
-      "INSERT INTO documents (id, client_id, course_id, name, storage_provider, storage_key, mime_type, embedding_status, chunk_count) VALUES (?, ?, ?, ?, 'inline', ?, 'text/markdown', 'completed', 1)",
-    )
-      .bind(docId, issue.client_id, issue.course_id, docName, `inline/${docId}`)
+    await db
+      .insert(documents)
+      .values({
+        id: docId,
+        clientId: issue.client_id,
+        courseId: issue.course_id,
+        name: docName,
+        storageProvider: 'inline',
+        storageKey: `inline/${docId}`,
+        mimeType: 'text/markdown',
+        embeddingStatus: 'completed',
+        chunkCount: 1,
+      })
       .run();
 
-    await c.env.DB.prepare(
-      "INSERT INTO document_chunks (id, client_id, course_id, document_id, chunk_index, page_label, content) VALUES (?, ?, ?, ?, 0, ?, ?)",
-    )
-      .bind(chunkId, issue.client_id, issue.course_id, docId, `Issue ${issue.code}`, fullDoc)
+    await db
+      .insert(documentChunks)
+      .values({
+        id: chunkId,
+        clientId: issue.client_id,
+        courseId: issue.course_id,
+        documentId: docId,
+        chunkIndex: 0,
+        pageLabel: `Issue ${issue.code}`,
+        content: fullDoc,
+      })
       .run();
 
     await c.env.VECTORIZE.upsert([
@@ -2069,10 +2445,16 @@ app.post('/api/issues/:id/polish', async (c) => {
     indexed = 1;
   }
 
-  await c.env.DB.prepare(
-    "UPDATE issues SET resolution_answer = ?, resolved_by = ?, status = 'resolved', is_indexed_to_rag = ?, updated_at = datetime('now') WHERE id = ?",
-  )
-    .bind(polished, user.id, indexed, issue.id)
+  await db
+    .update(issues)
+    .set({
+      resolutionAnswer: polished,
+      resolvedBy: user.id,
+      status: 'resolved',
+      isIndexedToRag: indexed,
+      updatedAt: sql`(datetime('now'))`,
+    })
+    .where(eq(issues.id, issue.id))
     .run();
 
   if (issue.created_by) {
@@ -2090,12 +2472,21 @@ app.post('/api/issues/:id/polish', async (c) => {
 
 app.get('/api/issues/:id/comments', async (c) => {
   const issueId = c.req.param('id');
-  const { results } = await c.env.DB.prepare(
-    `SELECT ic.*, u.first_name || ' ' || u.last_name as author_name
-     FROM issue_comments ic JOIN users u ON u.id = ic.user_id
-     WHERE ic.issue_id = ? ORDER BY ic.created_at ASC`,
-  )
-    .bind(issueId)
+  const results = await getDb(c.env.DB)
+    .select({
+      id: issueComments.id,
+      issue_id: issueComments.issueId,
+      user_id: issueComments.userId,
+      role: issueComments.role,
+      content: issueComments.content,
+      attachment_key: issueComments.attachmentKey,
+      created_at: issueComments.createdAt,
+      author_name: sql<string>`${users.firstName} || ' ' || ${users.lastName}`,
+    })
+    .from(issueComments)
+    .innerJoin(users, eq(users.id, issueComments.userId))
+    .where(eq(issueComments.issueId, issueId))
+    .orderBy(asc(issueComments.createdAt))
     .all();
   return c.json({ comments: results });
 });
@@ -2105,8 +2496,15 @@ app.post('/api/issues/:id/comments', async (c) => {
   const issueId = c.req.param('id');
   const body = await c.req.json<{ content: string }>();
   const id = crypto.randomUUID();
-  await c.env.DB.prepare('INSERT INTO issue_comments (id, issue_id, user_id, role, content) VALUES (?, ?, ?, ?, ?)')
-    .bind(id, issueId, user.id, user.role, body.content.trim())
+  await getDb(c.env.DB)
+    .insert(issueComments)
+    .values({
+      id,
+      issueId,
+      userId: user.id,
+      role: user.role,
+      content: body.content.trim(),
+    })
     .run();
   return c.json({ id }, 201);
 });
@@ -2119,24 +2517,35 @@ app.get('/api/attendance', async (c) => {
   const courseId = c.req.query('courseId');
   const studentId = user.role === 'student' ? user.id : c.req.query('studentId');
 
-  let sql = `SELECT ar.*, co.title as course_title, u.first_name || ' ' || u.last_name as student_name
-             FROM attendance_records ar
-             JOIN courses co ON co.id = ar.course_id
-             JOIN users u ON u.id = ar.student_id
-             WHERE ar.client_id = ?`;
-  const params: unknown[] = [user.clientId];
+  const db = getDb(c.env.DB);
+  const conditions = [eq(attendanceRecords.clientId, user.clientId ?? '')];
+  if (courseId) conditions.push(eq(attendanceRecords.courseId, courseId));
+  if (studentId) conditions.push(eq(attendanceRecords.studentId, studentId));
 
-  if (courseId) {
-    sql += ' AND ar.course_id = ?';
-    params.push(courseId);
-  }
-  if (studentId) {
-    sql += ' AND ar.student_id = ?';
-    params.push(studentId);
-  }
-  sql += ' ORDER BY ar.attendance_date DESC LIMIT 100';
+  const results = await db
+    .select({
+      id: attendanceRecords.id,
+      client_id: attendanceRecords.clientId,
+      course_id: attendanceRecords.courseId,
+      student_id: attendanceRecords.studentId,
+      marked_by: attendanceRecords.markedBy,
+      attendance_date: attendanceRecords.attendanceDate,
+      session_id: attendanceRecords.sessionId,
+      marked_at: attendanceRecords.markedAt,
+      status: attendanceRecords.status,
+      note: attendanceRecords.note,
+      created_at: attendanceRecords.createdAt,
+      course_title: courses.title,
+      student_name: sql<string>`${users.firstName} || ' ' || ${users.lastName}`,
+    })
+    .from(attendanceRecords)
+    .innerJoin(courses, eq(courses.id, attendanceRecords.courseId))
+    .innerJoin(users, eq(users.id, attendanceRecords.studentId))
+    .where(and(...conditions))
+    .orderBy(desc(attendanceRecords.attendanceDate))
+    .limit(100)
+    .all();
 
-  const { results } = await c.env.DB.prepare(sql).bind(...params).all();
   return c.json({ records: results });
 });
 
@@ -2149,14 +2558,28 @@ app.post('/api/attendance', async (c) => {
     entries: Array<{ studentId: string; status: 'present' | 'absent' | 'late' | 'excused'; note?: string }>;
   }>();
 
+  const db = getDb(c.env.DB);
   for (const entry of body.entries) {
-    await c.env.DB.prepare(
-      `INSERT INTO attendance_records (id, client_id, course_id, student_id, marked_by, attendance_date, status, note)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(course_id, student_id, attendance_date) DO UPDATE SET
-         status = excluded.status, note = excluded.note, marked_by = excluded.marked_by`,
-    )
-      .bind(crypto.randomUUID(), user.clientId, body.courseId, entry.studentId, user.id, body.date, entry.status, entry.note ?? null)
+    await db
+      .insert(attendanceRecords)
+      .values({
+        id: crypto.randomUUID(),
+        clientId: user.clientId!,
+        courseId: body.courseId,
+        studentId: entry.studentId,
+        markedBy: user.id,
+        attendanceDate: body.date,
+        status: entry.status,
+        note: entry.note ?? null,
+      })
+      .onConflictDoUpdate({
+        target: [attendanceRecords.courseId, attendanceRecords.studentId, attendanceRecords.attendanceDate],
+        set: {
+          status: entry.status,
+          note: entry.note ?? null,
+          markedBy: user.id,
+        },
+      })
       .run();
   }
 
@@ -2165,16 +2588,34 @@ app.post('/api/attendance', async (c) => {
 
 app.get('/api/leaves', async (c) => {
   const user = c.get('user');
-  let sql = `SELECT lr.*, u.first_name || ' ' || u.last_name as student_name
-             FROM leave_requests lr JOIN users u ON u.id = lr.student_id
-             WHERE lr.client_id = ?`;
-  const params: unknown[] = [user.clientId];
-  if (user.role === 'student') {
-    sql += ' AND lr.student_id = ?';
-    params.push(user.id);
-  }
-  sql += ' ORDER BY lr.created_at DESC';
-  const { results } = await c.env.DB.prepare(sql).bind(...params).all();
+  const db = getDb(c.env.DB);
+  const conditions = [eq(leaveRequests.clientId, user.clientId ?? '')];
+  if (user.role === 'student') conditions.push(eq(leaveRequests.studentId, user.id));
+
+  const results = await db
+    .select({
+      id: leaveRequests.id,
+      client_id: leaveRequests.clientId,
+      student_id: leaveRequests.studentId,
+      from_date: leaveRequests.fromDate,
+      to_date: leaveRequests.toDate,
+      start_date: leaveRequests.startDate,
+      end_date: leaveRequests.endDate,
+      leave_type: leaveRequests.leaveType,
+      reason: leaveRequests.reason,
+      status: leaveRequests.status,
+      reviewed_by: leaveRequests.reviewedBy,
+      review_note: leaveRequests.reviewNote,
+      created_at: leaveRequests.createdAt,
+      updated_at: leaveRequests.updatedAt,
+      student_name: sql<string>`${users.firstName} || ' ' || ${users.lastName}`,
+    })
+    .from(leaveRequests)
+    .innerJoin(users, eq(users.id, leaveRequests.studentId))
+    .where(and(...conditions))
+    .orderBy(desc(leaveRequests.createdAt))
+    .all();
+
   return c.json({ leaves: results });
 });
 
@@ -2182,10 +2623,17 @@ app.post('/api/leaves', async (c) => {
   const user = c.get('user');
   const body = await c.req.json<{ fromDate: string; toDate: string; leaveType: 'medical' | 'personal' | 'academic'; reason: string }>();
   const id = crypto.randomUUID();
-  await c.env.DB.prepare(
-    'INSERT INTO leave_requests (id, client_id, student_id, from_date, to_date, leave_type, reason) VALUES (?, ?, ?, ?, ?, ?, ?)',
-  )
-    .bind(id, user.clientId, user.id, body.fromDate, body.toDate, body.leaveType || 'medical', body.reason.trim())
+  await getDb(c.env.DB)
+    .insert(leaveRequests)
+    .values({
+      id,
+      clientId: user.clientId!,
+      studentId: user.id,
+      fromDate: body.fromDate,
+      toDate: body.toDate,
+      leaveType: body.leaveType || 'medical',
+      reason: body.reason.trim(),
+    })
     .run();
   return c.json({ id, status: 'pending' }, 201);
 });
@@ -2195,17 +2643,27 @@ app.patch('/api/leaves/:id', async (c) => {
   if (!['admin', 'teacher', 'super_admin'].includes(user.role)) return c.json({ error: 'Forbidden' }, 403);
   const leaveId = c.req.param('id');
   const body = await c.req.json<{ status: 'approved' | 'rejected'; reviewNote?: string }>();
-  await c.env.DB.prepare(
-    "UPDATE leave_requests SET status = ?, reviewed_by = ?, review_note = ?, updated_at = datetime('now') WHERE id = ? AND client_id = ?",
-  )
-    .bind(body.status, user.id, body.reviewNote ?? null, leaveId, user.clientId)
+  const db = getDb(c.env.DB);
+  await db
+    .update(leaveRequests)
+    .set({
+      status: body.status,
+      reviewedBy: user.id,
+      reviewNote: body.reviewNote ?? null,
+      updatedAt: sql`(datetime('now'))`,
+    })
+    .where(and(eq(leaveRequests.id, leaveId), eq(leaveRequests.clientId, user.clientId ?? '')))
     .run();
 
-  const leaveRow = await c.env.DB.prepare(
-    'SELECT student_id, from_date, to_date FROM leave_requests WHERE id = ?',
-  )
-    .bind(leaveId)
-    .first<{ student_id: string; from_date: string; to_date: string }>();
+  const leaveRow = await db
+    .select({
+      student_id: leaveRequests.studentId,
+      from_date: leaveRequests.fromDate,
+      to_date: leaveRequests.toDate,
+    })
+    .from(leaveRequests)
+    .where(eq(leaveRequests.id, leaveId))
+    .get();
   if (leaveRow?.student_id) {
     c.executionCtx.waitUntil(
       sendExpoPush(c.env.DB, [leaveRow.student_id], {
@@ -2229,10 +2687,16 @@ app.post('/api/attendance/qr', async (c) => {
 
   const code = `EDAI-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
-  await c.env.DB.prepare(
-    'INSERT INTO attendance_sessions (id, client_id, course_id, teacher_id, code, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
-  )
-    .bind(crypto.randomUUID(), user.clientId, body.courseId, user.id, code, expiresAt)
+  await getDb(c.env.DB)
+    .insert(attendanceSessions)
+    .values({
+      id: crypto.randomUUID(),
+      clientId: user.clientId,
+      courseId: body.courseId,
+      teacherId: user.id,
+      code,
+      expiresAt,
+    })
     .run();
 
   return c.json({ code, expiresAt }, 201);
@@ -2243,11 +2707,17 @@ app.post('/api/attendance/check-in', async (c) => {
   const body = await c.req.json<{ code: string }>();
   if (!body.code?.trim()) return c.json({ error: 'Check-in code required' }, 400);
 
-  const session = await c.env.DB.prepare(
-    'SELECT id, client_id, course_id, expires_at FROM attendance_sessions WHERE code = ?',
-  )
-    .bind(body.code.trim().toUpperCase())
-    .first<{ id: string; client_id: string; course_id: string; expires_at: string }>();
+  const db = getDb(c.env.DB);
+  const session = await db
+    .select({
+      id: attendanceSessions.id,
+      client_id: attendanceSessions.clientId,
+      course_id: attendanceSessions.courseId,
+      expires_at: attendanceSessions.expiresAt,
+    })
+    .from(attendanceSessions)
+    .where(eq(attendanceSessions.code, body.code.trim().toUpperCase()))
+    .get();
 
   if (!session || new Date(session.expires_at).getTime() < Date.now()) {
     return c.json({ error: 'Invalid or expired check-in code' }, 400);
@@ -2255,19 +2725,28 @@ app.post('/api/attendance/check-in', async (c) => {
   if (session.client_id !== user.clientId) return c.json({ error: 'Session belongs to another institution' }, 403);
 
   const today = new Date().toISOString().slice(0, 10);
-  await c.env.DB.prepare(
-    `INSERT INTO attendance_records (id, client_id, course_id, student_id, attendance_date, status, marked_by)
-     VALUES (?, ?, ?, ?, ?, 'present', ?)
-     ON CONFLICT(course_id, student_id, attendance_date) DO UPDATE SET status = 'present'`,
-  )
-    .bind(crypto.randomUUID(), session.client_id, session.course_id, user.id, today, user.id)
+  await db
+    .insert(attendanceRecords)
+    .values({
+      id: crypto.randomUUID(),
+      clientId: session.client_id,
+      courseId: session.course_id,
+      studentId: user.id,
+      attendanceDate: today,
+      status: 'present',
+      markedBy: user.id,
+    })
+    .onConflictDoUpdate({
+      target: [attendanceRecords.courseId, attendanceRecords.studentId, attendanceRecords.attendanceDate],
+      set: { status: 'present' },
+    })
     .run();
 
-  const { results: parents } = await c.env.DB.prepare(
-    'SELECT parent_id FROM parent_student_links WHERE student_id = ?',
-  )
-    .bind(user.id)
-    .all<{ parent_id: string }>();
+  const parents = await db
+    .select({ parent_id: parentStudentLinks.parentId })
+    .from(parentStudentLinks)
+    .where(eq(parentStudentLinks.studentId, user.id))
+    .all();
   if (parents.length > 0) {
     c.executionCtx.waitUntil(
       sendExpoPush(
@@ -2287,38 +2766,55 @@ app.post('/api/attendance/check-in', async (c) => {
 app.get('/api/courses/:id/offline-bundle', async (c) => {
   const user = c.get('user');
   const courseId = c.req.param('id');
-  const course = await c.env.DB.prepare('SELECT id, title, description FROM courses WHERE id = ? AND client_id = ?')
-    .bind(courseId, user.clientId)
-    .first<{ id: string; title: string; description: string }>();
+  const db = getDb(c.env.DB);
+  const course = await db
+    .select({ id: courses.id, title: courses.title, description: courses.description })
+    .from(courses)
+    .where(and(eq(courses.id, courseId), eq(courses.clientId, user.clientId ?? '')))
+    .get();
   if (!course) return c.json({ error: 'Course not found' }, 404);
 
-  const { results: notes } = await c.env.DB.prepare(
-    `SELECT d.name as doc_name, dc.page_label, dc.content
-     FROM document_chunks dc
-     JOIN documents d ON d.id = dc.document_id
-     WHERE dc.course_id = ? AND dc.client_id = ?
-     ORDER BY d.created_at DESC, dc.chunk_index ASC
-     LIMIT 60`,
-  )
-    .bind(courseId, user.clientId)
-    .all<{ doc_name: string; page_label: string | null; content: string }>();
+  const notes = await db
+    .select({
+      doc_name: documents.name,
+      page_label: documentChunks.pageLabel,
+      content: documentChunks.content,
+    })
+    .from(documentChunks)
+    .innerJoin(documents, eq(documents.id, documentChunks.documentId))
+    .where(and(eq(documentChunks.courseId, courseId), eq(documentChunks.clientId, user.clientId ?? '')))
+    .orderBy(desc(documents.createdAt), asc(documentChunks.chunkIndex))
+    .limit(60)
+    .all();
 
-  const { results: quizzes } = await c.env.DB.prepare(
-    'SELECT title, questions_json FROM quizzes WHERE course_id = ? AND client_id = ? ORDER BY created_at DESC LIMIT 5',
-  )
-    .bind(courseId, user.clientId)
-    .all<{ title: string; questions_json: string }>();
+  const quizList = await db
+    .select({ title: quizzes.title, questions_json: quizzes.questionsJson })
+    .from(quizzes)
+    .where(and(eq(quizzes.courseId, courseId), eq(quizzes.clientId, user.clientId ?? '')))
+    .orderBy(desc(quizzes.createdAt))
+    .limit(5)
+    .all();
 
-  return c.json({ course, notes, quizzes });
+  return c.json({ course, notes, quizzes: quizList });
 });
 
 app.get('/api/courses/:id/quizzes', async (c) => {
   const user = c.get('user');
   const courseId = c.req.param('id');
-  const { results } = await c.env.DB.prepare(
-    'SELECT * FROM quizzes WHERE course_id = ? AND client_id = ? ORDER BY created_at DESC',
-  )
-    .bind(courseId, user.clientId)
+  const results = await getDb(c.env.DB)
+    .select({
+      id: quizzes.id,
+      client_id: quizzes.clientId,
+      course_id: quizzes.courseId,
+      created_by: quizzes.createdBy,
+      title: quizzes.title,
+      questions_json: quizzes.questionsJson,
+      is_ai_generated: quizzes.isAiGenerated,
+      created_at: quizzes.createdAt,
+    })
+    .from(quizzes)
+    .where(and(eq(quizzes.courseId, courseId), eq(quizzes.clientId, user.clientId ?? '')))
+    .orderBy(desc(quizzes.createdAt))
     .all();
   return c.json({ quizzes: results });
 });
@@ -2329,15 +2825,19 @@ app.post('/api/courses/:id/quizzes/generate', async (c) => {
   const courseId = c.req.param('id');
   const body = await c.req.json<{ title: string; count?: number }>();
 
-  const { results: chunks } = await c.env.DB.prepare(
-    'SELECT content FROM document_chunks WHERE course_id = ? AND client_id = ? LIMIT 8',
-  )
-    .bind(courseId, user.clientId)
-    .all<{ content: string }>();
+  const db = getDb(c.env.DB);
+  const chunks = await db
+    .select({ content: documentChunks.content })
+    .from(documentChunks)
+    .where(and(eq(documentChunks.courseId, courseId), eq(documentChunks.clientId, user.clientId ?? '')))
+    .limit(8)
+    .all();
 
-  const settings = await c.env.DB.prepare('SELECT groq_api_key, groq_model_name FROM client_settings WHERE client_id = ?')
-    .bind(user.clientId)
-    .first<{ groq_api_key: string | null; groq_model_name: string }>();
+  const settings = await db
+    .select({ groq_api_key: clientSettings.groqApiKey, groq_model_name: clientSettings.groqModelName })
+    .from(clientSettings)
+    .where(eq(clientSettings.clientId, user.clientId ?? ''))
+    .get();
 
   const count = Math.min(10, Math.max(3, body.count ?? 5));
   const contextText = chunks.map((ch) => ch.content).join('\n\n') || body.title;
@@ -2350,17 +2850,24 @@ app.post('/api/courses/:id/quizzes/generate', async (c) => {
   ]);
 
   const id = crypto.randomUUID();
-  await c.env.DB.prepare(
-    'INSERT INTO quizzes (id, client_id, course_id, created_by, title, questions_json, is_ai_generated) VALUES (?, ?, ?, ?, ?, ?, 1)',
-  )
-    .bind(id, user.clientId, courseId, user.id, body.title.trim(), rawJson)
+  await db
+    .insert(quizzes)
+    .values({
+      id,
+      clientId: user.clientId!,
+      courseId,
+      createdBy: user.id,
+      title: body.title.trim(),
+      questionsJson: rawJson,
+      isAiGenerated: 1,
+    })
     .run();
 
-  const { results: students } = await c.env.DB.prepare(
-    "SELECT id FROM users WHERE client_id = ? AND role = 'student' AND is_active = 1",
-  )
-    .bind(user.clientId)
-    .all<{ id: string }>();
+  const students = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.clientId, user.clientId ?? ''), eq(users.role, 'student'), eq(users.isActive, 1)))
+    .all();
   if (students.length > 0) {
     c.executionCtx.waitUntil(
       sendExpoPush(
@@ -2383,10 +2890,16 @@ app.post('/api/quizzes/:id/attempt', async (c) => {
   const quizId = c.req.param('id');
   const body = await c.req.json<{ answers: number[]; score: number; total: number }>();
   const id = crypto.randomUUID();
-  await c.env.DB.prepare(
-    'INSERT INTO quiz_attempts (id, quiz_id, student_id, answers_json, score, total) VALUES (?, ?, ?, ?, ?, ?)',
-  )
-    .bind(id, quizId, user.id, JSON.stringify(body.answers), body.score, body.total)
+  await getDb(c.env.DB)
+    .insert(quizAttempts)
+    .values({
+      id,
+      quizId,
+      studentId: user.id,
+      answersJson: JSON.stringify(body.answers),
+      score: body.score,
+      total: body.total,
+    })
     .run();
   return c.json({ id, score: body.score, total: body.total }, 201);
 });
@@ -2396,26 +2909,37 @@ app.get('/api/reports/overview', async (c) => {
   const clientId = user.clientId;
   if (!clientId) return c.json({ overview: {} });
 
-  const [courses, docs, openIssues, pendingLeaves, attendanceStats, quizStats] = await Promise.all([
-    c.env.DB.prepare('SELECT COUNT(*) as total FROM courses WHERE client_id = ?').bind(clientId).first<{ total: number }>(),
-    c.env.DB.prepare('SELECT COUNT(*) as total FROM documents WHERE client_id = ?').bind(clientId).first<{ total: number }>(),
-    c.env.DB.prepare("SELECT COUNT(*) as total FROM issues WHERE client_id = ? AND status = 'open'").bind(clientId).first<{ total: number }>(),
-    c.env.DB.prepare("SELECT COUNT(*) as total FROM leave_requests WHERE client_id = ? AND status = 'pending'").bind(clientId).first<{ total: number }>(),
-    c.env.DB.prepare(
-      `SELECT
-        COUNT(*) as total_marks,
-        SUM(CASE WHEN status IN ('present', 'late', 'excused') THEN 1 ELSE 0 END) as attended
-       FROM attendance_records WHERE client_id = ? ${user.role === 'student' ? 'AND student_id = ?' : ''}`,
-    )
-      .bind(...(user.role === 'student' ? [clientId, user.id] : [clientId]))
-      .first<{ total_marks: number; attended: number }>(),
-    c.env.DB.prepare(
-      `SELECT COUNT(*) as attempts, AVG(CAST(score AS REAL) / NULLIF(total, 0) * 100) as avg_pct
-       FROM quiz_attempts qa JOIN quizzes q ON q.id = qa.quiz_id
-       WHERE q.client_id = ? ${user.role === 'student' ? 'AND qa.student_id = ?' : ''}`,
-    )
-      .bind(...(user.role === 'student' ? [clientId, user.id] : [clientId]))
-      .first<{ attempts: number; avg_pct: number | null }>(),
+  const db = getDb(c.env.DB);
+  const [courseCount, docsCount, openIssues, pendingLeaves, attendanceStats, quizStats] = await Promise.all([
+    db.select({ total: sql<number>`COUNT(*)` }).from(courses).where(eq(courses.clientId, clientId)).get(),
+    db.select({ total: sql<number>`COUNT(*)` }).from(documents).where(eq(documents.clientId, clientId)).get(),
+    db.select({ total: sql<number>`COUNT(*)` }).from(issues).where(and(eq(issues.clientId, clientId), eq(issues.status, 'open'))).get(),
+    db.select({ total: sql<number>`COUNT(*)` }).from(leaveRequests).where(and(eq(leaveRequests.clientId, clientId), eq(leaveRequests.status, 'pending'))).get(),
+    db
+      .select({
+        total_marks: sql<number>`COUNT(*)`,
+        attended: sql<number>`SUM(CASE WHEN ${attendanceRecords.status} IN ('present', 'late', 'excused') THEN 1 ELSE 0 END)`,
+      })
+      .from(attendanceRecords)
+      .where(
+        user.role === 'student'
+          ? and(eq(attendanceRecords.clientId, clientId), eq(attendanceRecords.studentId, user.id))
+          : eq(attendanceRecords.clientId, clientId),
+      )
+      .get(),
+    db
+      .select({
+        attempts: sql<number>`COUNT(*)`,
+        avg_pct: sql<number | null>`AVG(CAST(${quizAttempts.score} AS REAL) / NULLIF(${quizAttempts.total}, 0) * 100)`,
+      })
+      .from(quizAttempts)
+      .innerJoin(quizzes, eq(quizzes.id, quizAttempts.quizId))
+      .where(
+        user.role === 'student'
+          ? and(eq(quizzes.clientId, clientId), eq(quizAttempts.studentId, user.id))
+          : eq(quizzes.clientId, clientId),
+      )
+      .get(),
   ]);
 
   const attendancePct =
@@ -2425,8 +2949,8 @@ app.get('/api/reports/overview', async (c) => {
 
   return c.json({
     overview: {
-      totalCourses: courses?.total ?? 0,
-      totalDocuments: docs?.total ?? 0,
+      totalCourses: courseCount?.total ?? 0,
+      totalDocuments: docsCount?.total ?? 0,
       openIssues: openIssues?.total ?? 0,
       pendingLeaves: pendingLeaves?.total ?? 0,
       attendancePercentage: attendancePct,
@@ -2438,10 +2962,21 @@ app.get('/api/reports/overview', async (c) => {
 
 app.get('/api/notifications', async (c) => {
   const user = c.get('user');
-  const { results } = await c.env.DB.prepare(
-    'SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 30',
-  )
-    .bind(user.id)
+  const results = await getDb(c.env.DB)
+    .select({
+      id: notifications.id,
+      client_id: notifications.clientId,
+      user_id: notifications.userId,
+      title: notifications.title,
+      body: notifications.body,
+      kind: notifications.kind,
+      is_read: notifications.isRead,
+      created_at: notifications.createdAt,
+    })
+    .from(notifications)
+    .where(eq(notifications.userId, user.id))
+    .orderBy(desc(notifications.createdAt))
+    .limit(30)
     .all();
   return c.json({ notifications: results });
 });

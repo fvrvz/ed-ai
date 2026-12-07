@@ -1,16 +1,20 @@
+import { inArray } from 'drizzle-orm';
+import { expoPushTokens, getDb } from '../db';
+
 export async function sendExpoPush(
-  db: D1Database,
+  d1: D1Database,
   userIds: string[],
   payload: { title: string; body: string; data?: Record<string, unknown> },
 ): Promise<void> {
   const uniqueIds = [...new Set(userIds.filter(Boolean))];
   if (uniqueIds.length === 0) return;
 
-  const placeholders = uniqueIds.map(() => '?').join(',');
-  const { results } = await db
-    .prepare(`SELECT token FROM expo_push_tokens WHERE user_id IN (${placeholders})`)
-    .bind(...uniqueIds)
-    .all<{ token: string }>();
+  const db = getDb(d1);
+  const results = await db
+    .select({ token: expoPushTokens.token })
+    .from(expoPushTokens)
+    .where(inArray(expoPushTokens.userId, uniqueIds))
+    .all();
 
   if (results.length === 0) return;
 
@@ -39,11 +43,7 @@ export async function sendExpoPush(
           .filter((_, idx) => json.data?.[idx]?.details?.error === 'DeviceNotRegistered')
           .map((r) => r.token);
         if (invalidTokens.length > 0) {
-          const delPlaceholders = invalidTokens.map(() => '?').join(',');
-          await db
-            .prepare(`DELETE FROM expo_push_tokens WHERE token IN (${delPlaceholders})`)
-            .bind(...invalidTokens)
-            .run();
+          await db.delete(expoPushTokens).where(inArray(expoPushTokens.token, invalidTokens));
         }
       }
     }

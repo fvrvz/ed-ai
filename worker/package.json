@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@fvrvz/billing-sdk": "https://github.com/fvrvz/billing/releases/download/sdk-v1.1.0/fvrvz-billing-sdk-1.1.0.tgz",
+    "drizzle-orm": "^0.45.4",
     "hono": "^4.10.6"
   },
   "devDependencies": {
