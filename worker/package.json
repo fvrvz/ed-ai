@@ -10,6 +10,7 @@
     "db:migrate:remote": "wrangler d1 migrations apply edai-db --remote"
   },
   "dependencies": {
+    "@fvrvz/billing-sdk": "https://github.com/fvrvz/billing/releases/download/sdk-v1.1.0/fvrvz-billing-sdk-1.1.0.tgz",
     "hono": "^4.10.6"
   },
   "devDependencies": {
