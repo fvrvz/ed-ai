@@ -1,5 +1,9 @@
 export type UserRole = 'super_admin' | 'admin' | 'teacher' | 'student' | 'parent';
 
+export interface BillingSecretBinding {
+  get(): Promise<string>;
+}
+
 export interface Env {
   DB: D1Database;
   VECTORIZE: VectorizeIndex;
@@ -26,6 +30,7 @@ export interface Env {
   PAY_API_URL?: string;
   PAY_APP_URL?: string;
   BILLING_WEBHOOK_SECRET?: string;
+  BILLING_ADMIN_KEY?: string | BillingSecretBinding;
 }
 
 export interface AuthUser {
