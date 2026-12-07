@@ -140,6 +140,9 @@ const styles = StyleSheet.create({
   scroll: {
     padding: SPACING.md,
     gap: SPACING.md,
+    width: '100%',
+    maxWidth: 860,
+    alignSelf: 'center',
   },
   emptyCard: {
     gap: SPACING.xs,

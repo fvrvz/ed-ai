@@ -13,12 +13,14 @@ import { VerticalBarChartCard } from '@components/analytics/VerticalBarChartCard
 import { LineAreaChartCard } from '@components/analytics/LineAreaChartCard';
 import { InstitutionDashboardSection } from '@components/analytics/InstitutionDashboardSection';
 import { UserMenuButton } from '@components/navigation/UserMenuButton';
+import { useIsDesktopWeb } from '@components/layout/ResponsiveWebShell';
 import { RADII, SPACING, useTheme } from '@theme/tokens';
 
 export const OverviewScreen: React.FC = () => {
   const { user, isAdmin, isTeacher, isSuperAdmin, hasPermission } = useAuth();
   const theme = useTheme();
   const router = useRouter();
+  const isDesktopWeb = useIsDesktopWeb();
   const isStaff = isAdmin || isTeacher || isSuperAdmin;
   const basePath = isStaff ? '/(protected)/(admin)' : '/(protected)/(member)';
 
@@ -112,7 +114,7 @@ export const OverviewScreen: React.FC = () => {
             Hello, {user?.firstName || 'Scholar'}
           </Text>
         </View>
-        <UserMenuButton />
+        {!isDesktopWeb ? <UserMenuButton /> : null}
       </View>
 
       <FadeInView delay={40}>
@@ -178,30 +180,50 @@ export const OverviewScreen: React.FC = () => {
 
       <Text style={[styles.sectionLabel, { color: theme.textMuted }]}>Workspace</Text>
 
-      <EditorialCard style={styles.groupedCard}>
-        {quickActions.map((item, idx) => (
-          <Pressable
-            key={item.title}
-            onPress={() => router.push(item.route as never)}
-            style={({ pressed }) => [
-              styles.listRow,
-              idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border },
-              pressed && { backgroundColor: theme.bgElevated },
-            ]}
-          >
-            <View style={[styles.actionIcon, { backgroundColor: item.iconBg }]}>
-              <Ionicons name={item.icon} size={18} color={item.iconColor} />
-            </View>
-            <View style={{ flex: 1 }}>
+      {isDesktopWeb ? (
+        <View style={styles.desktopActionsGrid}>
+          {quickActions.map((item) => (
+            <EditorialCard
+              key={item.title}
+              onPress={() => router.push(item.route as never)}
+              style={styles.desktopActionCard}
+            >
+              <View style={[styles.actionIcon, { backgroundColor: item.iconBg }]}>
+                <Ionicons name={item.icon} size={18} color={item.iconColor} />
+              </View>
               <Text style={[styles.actionTitle, { color: theme.text }]}>{item.title}</Text>
-              <Text style={[styles.actionSub, { color: theme.textMuted }]} numberOfLines={1}>
+              <Text style={[styles.actionSub, { color: theme.textMuted }]} numberOfLines={2}>
                 {item.subtitle}
               </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color={theme.textSubtle} />
-          </Pressable>
-        ))}
-      </EditorialCard>
+            </EditorialCard>
+          ))}
+        </View>
+      ) : (
+        <EditorialCard style={styles.groupedCard}>
+          {quickActions.map((item, idx) => (
+            <Pressable
+              key={item.title}
+              onPress={() => router.push(item.route as never)}
+              style={({ pressed }) => [
+                styles.listRow,
+                idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border },
+                pressed && { backgroundColor: theme.bgElevated },
+              ]}
+            >
+              <View style={[styles.actionIcon, { backgroundColor: item.iconBg }]}>
+                <Ionicons name={item.icon} size={18} color={item.iconColor} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.actionTitle, { color: theme.text }]}>{item.title}</Text>
+                <Text style={[styles.actionSub, { color: theme.textMuted }]} numberOfLines={1}>
+                  {item.subtitle}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={theme.textSubtle} />
+            </Pressable>
+          ))}
+        </EditorialCard>
+      )}
 
       {isStaff ? (
         <FadeInView delay={120}>
@@ -209,43 +231,47 @@ export const OverviewScreen: React.FC = () => {
         </FadeInView>
       ) : (
         <FadeInView delay={120}>
-          <View style={{ gap: SPACING.md }}>
-            <VerticalBarChartCard
-              title="Academic Snapshot"
-              subtitle="Tap a column to inspect"
-              data={[
-                { label: 'Attend', value: attendance, maxValue: 100, color: theme.sage, suffix: '%' },
-                {
-                  label: 'Quiz Avg',
-                  value: ov?.quizAveragePercentage ?? 0,
-                  maxValue: 100,
-                  color: theme.terracotta,
-                  suffix: '%',
-                },
-                {
-                  label: 'Courses',
-                  value: ov?.totalCourses ?? 0,
-                  maxValue: Math.max(5, ov?.totalCourses ?? 1),
-                  color: theme.amber,
-                },
-                {
-                  label: 'Issues',
-                  value: ov?.openIssues ?? 0,
-                  maxValue: Math.max(5, ov?.openIssues ?? 1),
-                  color: theme.danger,
-                },
-              ]}
-            />
-            <LineAreaChartCard
-              title="Performance Curve"
-              subtitle="Attendance vs. Quiz readiness"
-              color={theme.terracotta}
-              points={[
-                { label: 'Attend', value: attendance, suffix: '%' },
-                { label: 'Quiz', value: ov?.quizAveragePercentage ?? 0, suffix: '%' },
-                { label: 'Courses', value: Math.min(100, (ov?.totalCourses ?? 0) * 20), suffix: '%' },
-              ]}
-            />
+          <View style={isDesktopWeb ? styles.chartsRow : { gap: SPACING.md }}>
+            <View style={isDesktopWeb ? { flex: 1 } : undefined}>
+              <VerticalBarChartCard
+                title="Academic Snapshot"
+                subtitle="Tap a column to inspect"
+                data={[
+                  { label: 'Attend', value: attendance, maxValue: 100, color: theme.sage, suffix: '%' },
+                  {
+                    label: 'Quiz Avg',
+                    value: ov?.quizAveragePercentage ?? 0,
+                    maxValue: 100,
+                    color: theme.terracotta,
+                    suffix: '%',
+                  },
+                  {
+                    label: 'Courses',
+                    value: ov?.totalCourses ?? 0,
+                    maxValue: Math.max(5, ov?.totalCourses ?? 1),
+                    color: theme.amber,
+                  },
+                  {
+                    label: 'Issues',
+                    value: ov?.openIssues ?? 0,
+                    maxValue: Math.max(5, ov?.openIssues ?? 1),
+                    color: theme.danger,
+                  },
+                ]}
+              />
+            </View>
+            <View style={isDesktopWeb ? { flex: 1 } : undefined}>
+              <LineAreaChartCard
+                title="Performance Curve"
+                subtitle="Attendance vs. Quiz readiness"
+                color={theme.terracotta}
+                points={[
+                  { label: 'Attend', value: attendance, suffix: '%' },
+                  { label: 'Quiz', value: ov?.quizAveragePercentage ?? 0, suffix: '%' },
+                  { label: 'Courses', value: Math.min(100, (ov?.totalCourses ?? 0) * 20), suffix: '%' },
+                ]}
+              />
+            </View>
           </View>
         </FadeInView>
       )}
@@ -370,6 +396,22 @@ const styles = StyleSheet.create({
   groupedCard: {
     padding: 0,
     overflow: 'hidden',
+  },
+  desktopActionsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.md,
+  },
+  desktopActionCard: {
+    flexBasis: '30%',
+    minWidth: 240,
+    flexGrow: 1,
+    gap: SPACING.xs,
+  },
+  chartsRow: {
+    flexDirection: 'row',
+    gap: SPACING.md,
+    alignItems: 'stretch',
   },
   listRow: {
     flexDirection: 'row',

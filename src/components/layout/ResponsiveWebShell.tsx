@@ -25,6 +25,74 @@ export function useIsDesktopWeb(): boolean {
   return Platform.OS === 'web' && width >= 900;
 }
 
+export function useViewportTier() {
+  const { width } = useWindowDimensions();
+  const isWeb = Platform.OS === 'web';
+  return {
+    width,
+    isDesktop: isWeb && width >= 900,
+    isWide: isWeb && width >= 1200,
+  };
+}
+
+const SUPER_ADMIN_NAV: WebNavItem[] = [
+  { label: 'Institutions', href: '/(protected)/(super-admin)', matchPath: '/', icon: 'business-outline' },
+  { label: 'People', href: '/(protected)/people', matchPath: '/people', icon: 'people-outline' },
+  { label: 'Audit Logs', href: '/(protected)/audit-logs', matchPath: '/audit-logs', icon: 'document-text-outline' },
+];
+
+const SUPER_ADMIN_SECONDARY: WebNavItem[] = [
+  { label: 'Settings', href: '/(protected)/settings', matchPath: '/settings', icon: 'settings-outline' },
+  { label: 'Profile', href: '/(protected)/profile', matchPath: '/profile', icon: 'person-circle-outline' },
+];
+
+const ADMIN_NAV: WebNavItem[] = [
+  { label: 'Overview', href: '/(protected)/(admin)', matchPath: '/', icon: 'grid-outline' },
+  { label: 'Courses', href: '/(protected)/(admin)/courses', matchPath: '/courses', icon: 'library-outline' },
+  { label: 'Campus', href: '/(protected)/(admin)/campus', matchPath: '/campus', icon: 'calendar-outline' },
+];
+
+const ADMIN_SECONDARY: WebNavItem[] = [
+  { label: 'People', href: '/(protected)/people', matchPath: '/people', icon: 'people-outline' },
+  { label: 'Organization', href: '/(protected)/organization', matchPath: '/organization', icon: 'business-outline' },
+  { label: 'Audit Logs', href: '/(protected)/audit-logs', matchPath: '/audit-logs', icon: 'document-text-outline' },
+  { label: 'Settings', href: '/(protected)/settings', matchPath: '/settings', icon: 'settings-outline' },
+  { label: 'Profile', href: '/(protected)/profile', matchPath: '/profile', icon: 'person-circle-outline' },
+];
+
+const MEMBER_NAV: WebNavItem[] = [
+  { label: 'Overview', href: '/(protected)/(member)', matchPath: '/', icon: 'grid-outline' },
+  { label: 'Courses', href: '/(protected)/(member)/courses', matchPath: '/courses', icon: 'book-outline' },
+  { label: 'Campus', href: '/(protected)/(member)/campus', matchPath: '/campus', icon: 'calendar-outline' },
+];
+
+const MEMBER_SECONDARY: WebNavItem[] = [
+  { label: 'Settings', href: '/(protected)/settings', matchPath: '/settings', icon: 'settings-outline' },
+  { label: 'Profile', href: '/(protected)/profile', matchPath: '/profile', icon: 'person-circle-outline' },
+];
+
+export const RoleResponsiveWebShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user, isSuperAdmin, isAdmin, isTeacher, isSubscriptionLocked } = useAuth();
+  if (!user || user.mustResetPassword || isSubscriptionLocked) {
+    return <>{children}</>;
+  }
+  const navItems = isSuperAdmin
+    ? SUPER_ADMIN_NAV
+    : isAdmin || isTeacher
+      ? ADMIN_NAV
+      : MEMBER_NAV;
+  const secondaryItems = isSuperAdmin
+    ? SUPER_ADMIN_SECONDARY
+    : isAdmin || isTeacher
+      ? ADMIN_SECONDARY
+      : MEMBER_SECONDARY;
+  return (
+    <ResponsiveWebShell navItems={navItems} secondaryItems={secondaryItems}>
+      {children}
+    </ResponsiveWebShell>
+  );
+};
+
 export const ResponsiveWebShell: React.FC<{
   navItems: WebNavItem[];
   secondaryItems?: WebNavItem[];
@@ -243,6 +311,6 @@ const styles = StyleSheet.create({
   mainContainer: {
     flex: 1,
     width: '100%',
-    maxWidth: 1180,
+    maxWidth: 1260,
   },
 });

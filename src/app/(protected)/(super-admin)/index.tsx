@@ -14,10 +14,12 @@ import { VerticalBarChartCard } from '@components/analytics/VerticalBarChartCard
 import { LineAreaChartCard } from '@components/analytics/LineAreaChartCard';
 import { ClientManageModal } from '@components/super-admin/ClientManageModal';
 import { UserMenuButton } from '@components/navigation/UserMenuButton';
+import { useIsDesktopWeb } from '@components/layout/ResponsiveWebShell';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@theme/tokens';
 
 export default function SuperAdminHomeScreen() {
   const theme = useTheme();
+  const isDesktopWeb = useIsDesktopWeb();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
 
@@ -104,7 +106,7 @@ export default function SuperAdminHomeScreen() {
               }}
             />
           </View>
-          <UserMenuButton />
+          {!isDesktopWeb ? <UserMenuButton /> : null}
         </View>
       </View>
 
@@ -136,25 +138,29 @@ export default function SuperAdminHomeScreen() {
 
       {clients.length > 0 ? (
         <FadeInView delay={120}>
-          <View style={{ gap: SPACING.md }}>
-            <VerticalBarChartCard
-              title="Members by Institution"
-              subtitle="Tap a column to inspect"
-              data={clients.slice(0, 5).map((c) => ({
-                label: c.code,
-                value: c.user_count,
-                color: theme.sage,
-              }))}
-            />
-            <LineAreaChartCard
-              title="Courses Across Institutions"
-              subtitle="Active course distribution"
-              color={theme.terracotta}
-              points={clients.slice(0, 6).map((c) => ({
-                label: c.code,
-                value: c.course_count,
-              }))}
-            />
+          <View style={isDesktopWeb ? { flexDirection: 'row', gap: SPACING.md, alignItems: 'stretch' } : { gap: SPACING.md }}>
+            <View style={isDesktopWeb ? { flex: 1 } : undefined}>
+              <VerticalBarChartCard
+                title="Members by Institution"
+                subtitle="Tap a column to inspect"
+                data={clients.slice(0, 5).map((c) => ({
+                  label: c.code,
+                  value: c.user_count,
+                  color: theme.sage,
+                }))}
+              />
+            </View>
+            <View style={isDesktopWeb ? { flex: 1 } : undefined}>
+              <LineAreaChartCard
+                title="Courses Across Institutions"
+                subtitle="Active course distribution"
+                color={theme.terracotta}
+                points={clients.slice(0, 6).map((c) => ({
+                  label: c.code,
+                  value: c.course_count,
+                }))}
+              />
+            </View>
           </View>
         </FadeInView>
       ) : null}
@@ -185,7 +191,7 @@ export default function SuperAdminHomeScreen() {
       ) : null}
 
       {showCreate ? (
-        <EditorialCard style={styles.card}>
+        <EditorialCard style={[styles.card, isDesktopWeb && { maxWidth: 680 }]}>
           <View style={styles.titleRow}>
             <Ionicons name="business-outline" size={18} color={theme.sage} />
             <Text style={[styles.cardTitle, { color: theme.text }]}>Onboard Institution</Text>
@@ -226,13 +232,16 @@ export default function SuperAdminHomeScreen() {
         <ListSkeleton rows={3} />
       ) : (
         <>
-          <AppInput
-            placeholder="Search institutions by name or code..."
-            value={search}
-            onChangeText={setSearch}
-          />
+          <View style={isDesktopWeb ? { flexDirection: 'row', alignItems: 'center', gap: SPACING.md } : { gap: SPACING.sm }}>
+            <View style={isDesktopWeb ? { flex: 1, maxWidth: 420 } : undefined}>
+              <AppInput
+                placeholder="Search institutions by name or code..."
+                value={search}
+                onChangeText={setSearch}
+              />
+            </View>
 
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.xs }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.xs }}>
           {(['all', 'active', 'trial', 'disabled'] as const).map((f) => {
             const active = statusFilter === f;
             return (
@@ -254,7 +263,8 @@ export default function SuperAdminHomeScreen() {
               </Pressable>
             );
           })}
-        </View>
+            </View>
+          </View>
 
         <EditorialCard style={styles.listCard}>
           {filteredClients.length === 0 ? (

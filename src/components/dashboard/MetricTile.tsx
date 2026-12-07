@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useIsDesktopWeb } from '@components/layout/ResponsiveWebShell';
 import { EditorialCard } from '@ui/Primitives';
 import { RADII, SPACING, useTheme } from '@theme/tokens';
 
@@ -14,6 +15,7 @@ interface MetricTileProps {
 
 export function MetricTile({ label, value, icon, tone = 'accent', onPress }: MetricTileProps) {
   const theme = useTheme();
+  const isDesktopWeb = useIsDesktopWeb();
 
   const iconColor =
     tone === 'accent'
@@ -34,7 +36,13 @@ export function MetricTile({ label, value, icon, tone = 'accent', onPress }: Met
           : theme.bgElevated;
 
   return (
-    <EditorialCard style={styles.tile} onPress={onPress}>
+    <EditorialCard
+      style={[
+        styles.tile,
+        isDesktopWeb && { flexBasis: '22%', minWidth: 200 },
+      ]}
+      onPress={onPress}
+    >
       <View style={styles.topRow}>
         <View style={[styles.iconWrap, { backgroundColor: iconBg }]}>
           <Ionicons name={icon} size={18} color={iconColor} />
