@@ -12,6 +12,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Href, usePathname, useRouter } from 'expo-router';
 import { useAuth } from '@contexts/AuthContext';
 import { useTheme } from '@theme/tokens';
+import { EdAIBrandLogo } from '../brand/EdAIBrandLogo';
 
 export interface WebNavItem {
   label: string;
@@ -150,11 +151,8 @@ export const ResponsiveWebShell: React.FC<{
         ]}
       >
         <View style={styles.brandRow}>
-          <View style={[styles.brandBadge, { backgroundColor: theme.sage }]}>
-            <Ionicons name="school-outline" size={18} color={theme.onAccent} />
-          </View>
+          <EdAIBrandLogo width={170} isDark={theme.mode === 'dark'} />
           <View>
-            <Text style={[styles.brandTitle, { color: theme.text }]}>EdAI</Text>
             <Text style={[styles.brandRole, { color: theme.textSubtle }]}>
               {(user?.role ?? 'member').replace('_', ' ')}
             </Text>
@@ -230,28 +228,15 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   brandRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
+    alignItems: 'flex-start',
     paddingHorizontal: 8,
     marginBottom: 20,
-  },
-  brandBadge: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  brandTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    letterSpacing: -0.3,
   },
   brandRole: {
     fontSize: 11,
     fontWeight: '600',
     textTransform: 'capitalize',
+    marginTop: 6,
   },
   navList: {
     flex: 1,
