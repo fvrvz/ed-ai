@@ -91,13 +91,14 @@ body {
   gap: 0.65rem;
   text-decoration: none;
   color: var(--ink-primary);
+  max-width: 100%;
   min-width: 0;
 }
 
-.edai-brand-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
+.edai-brand-logo {
+  width: clamp(6rem, 16vw, 11rem);
+  max-width: 100%;
+  height: auto;
   display: block;
   flex-shrink: 0;
 }
@@ -123,23 +124,6 @@ body {
   font-size: 1.35rem;
   font-style: italic;
   flex-shrink: 0;
-}
-
-.edai-brand-name {
-  font-weight: 800;
-  font-size: 1.15rem;
-  letter-spacing: -0.02em;
-}
-
-.edai-brand-pill {
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
-  padding: 0.2rem 0.55rem;
-  border-radius: 999px;
-  background: var(--bg-sandstone);
-  border: 1px solid var(--border-editorial);
-  color: var(--ink-muted);
-  white-space: nowrap;
 }
 
 .edai-nav-links {
