@@ -94,13 +94,14 @@ npx wrangler deploy
 
 ## CI/CD, Releases & Mobile Packages
 
-- **CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)):** Runs TypeScript checks (`tsc --noEmit` in root and `worker/`) and `expo export --platform ios` on PRs and pushes to `develop`/`main`.
+- **Brand assets:** The landing wordmark is [`landing/public/brands/edai.svg`](landing/public/brands/edai.svg); the app uses [`src/components/brand/EdAIBrandLogo.tsx`](src/components/brand/EdAIBrandLogo.tsx) for responsive rendering.
+- **CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)):** Runs mobile and worker TypeScript checks as independent jobs on PRs and pushes to `develop`/`main`. npm caches are keyed to each package lockfile, and superseded runs on the same ref are cancelled.
 - **Landing Page ([`.github/workflows/pages.yml`](.github/workflows/pages.yml)):** Deploys `landing/dist/` to GitHub Pages (`edai.byfaraaz.com`) on pushes to `main`.
-- **Release ([`.github/workflows/release.yml`](.github/workflows/release.yml)):** Triggered on GitHub Release publish (or `workflow_dispatch`).
-  1. Applies remote D1 migrations and deploys the Cloudflare Worker (`CLOUDFLARE_API_TOKEN` secret).
-  2. Triggers an **Expo EAS Production Build** (`EXPO_TOKEN` secret) for `android` (`.aab` app-bundle in [`eas.json`](eas.json)), waits for completion, and attaches `edai-android-<tag>.aab` directly to the GitHub Release assets.
-  - You can also view all builds at **[expo.dev](https://expo.dev) → Projects → edai → Builds**, or run `npx eas build:list --platform android`.
-  - To build a directly installable `.apk` locally or via EAS, use the `preview` profile:
-    ```bash
-    npx eas build --platform android --profile preview
-    ```
+- **Production release ([`.github/workflows/release.yml`](.github/workflows/release.yml)):** Publishing a GitHub Release deploys the Worker and applies remote D1 migrations, then builds the configured EAS mobile target and Windows desktop bundle. This is a production deployment, not just a source tag.
+- **Landing deployment ([`.github/workflows/deploy-landing.yml`](.github/workflows/deploy-landing.yml)):** Caches both npm lockfiles while building the landing page and web app for GitHub Pages.
+
+View EAS builds at **[expo.dev](https://expo.dev) → Projects → edai → Builds**, or run `npx eas build:list --platform android`. For a directly installable Android APK, use the `preview` profile:
+
+```bash
+npx eas build --platform android --profile preview
+```
