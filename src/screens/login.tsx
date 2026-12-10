@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '@contexts/AuthContext';
 import { AppButton, AppInput, EditorialCard, ScreenContainer, StatusBadge } from '@ui/Primitives';
-import { RADII, SPACING, useTheme } from '@theme/tokens';
+import { SPACING, useTheme } from '@theme/tokens';
+import { EdAIBrandLogo } from '../components/brand/EdAIBrandLogo';
 
 export default function LoginScreen() {
   const { login } = useAuth();
@@ -33,11 +34,7 @@ export default function LoginScreen() {
   return (
     <ScreenContainer keyboardAware>
       <View style={styles.hero}>
-        <Image
-          source={require('../../assets/expo.icon/Assets/default.png')}
-          style={styles.logo}
-          resizeMode="contain"
-        />
+        <EdAIBrandLogo width={220} isDark={theme.mode === 'dark'} />
         <StatusBadge label="Smart Campus" tone="sage" style={{ alignSelf: 'center' }} />
         <Text style={[styles.title, { color: theme.text }]}>Welcome back to EdAI</Text>
         <Text style={[styles.subtitle, { color: theme.textMuted }]}>
@@ -84,12 +81,6 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
     marginTop: SPACING.xxl,
     marginBottom: SPACING.sm,
-  },
-  logo: {
-    width: 68,
-    height: 68,
-    borderRadius: RADII.xl,
-    marginBottom: SPACING.xs,
   },
   title: {
     fontSize: 28,
