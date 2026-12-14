@@ -15,6 +15,7 @@ const logoXml = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 64" fi
 </svg>`;
 
 const darkLogoXml = logoXml
+  .replace('<circle cx="62" cy="31" r="2.5" fill="#2D5A47"/>', '<circle cx="62" cy="31" r="2.5" fill="#E6F0EB"/>')
   .replace('x="71" y="37" fill="#2D5A47"', 'x="71" y="37" fill="#E6F0EB"')
   .replace('x="73" y="52" fill="#C2593F"', 'x="73" y="52" fill="#FDBA9A"');
 

@@ -22,8 +22,7 @@
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/expo.icon/Assets/default.png",
-        "backgroundImage": "./assets/expo.icon/Assets/default.png",
-        "monochromeImage": "./assets/expo.icon/Assets/default.png"
+        "backgroundImage": "./assets/expo.icon/Assets/default.png"
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.fvrvz.edai"
