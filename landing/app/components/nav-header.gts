@@ -55,7 +55,7 @@ export default class NavHeader extends Component {
             <img
               src="/brands/edai.svg"
               alt="EdAI"
-              width="190"
+              width="192"
               height="44"
               class="edai-brand-logo"
             />

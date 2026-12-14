@@ -111,21 +111,6 @@ body {
   flex-shrink: 0;
 }
 
-.edai-brand-mark {
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
-  background: var(--ink-primary);
-  color: var(--bg-parchment);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--font-serif);
-  font-size: 1.35rem;
-  font-style: italic;
-  flex-shrink: 0;
-}
-
 .edai-nav-links {
   display: flex;
   align-items: center;
@@ -834,11 +819,5 @@ body {
   display: flex;
   align-items: center;
   gap: 0.6rem;
-}
-
-.edai-brand-mark-sm {
-  width: 26px;
-  height: 26px;
-  font-size: 1rem;
 }
 

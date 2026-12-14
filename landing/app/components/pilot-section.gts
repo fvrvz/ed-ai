@@ -135,6 +135,21 @@ export default class PilotSection extends Component {
           >
             GitHub
           </a>
+          <a
+            href="https://fayso.org"
+            target="_blank"
+            rel="noopener noreferrer"
+            style="display: inline-flex; align-items: center; gap: 0.4rem;"
+          >
+            <span>Powered by</span>
+            <img
+              src="/fayso-logo-light.svg"
+              alt="FaySo"
+              width="72"
+              height="21"
+              style="height: 16px; width: auto; display: block;"
+            />
+          </a>
         </div>
       </div>
     </footer>
