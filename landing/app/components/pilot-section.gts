@@ -139,7 +139,7 @@ export default class PilotSection extends Component {
             href="https://fayso.org"
             target="_blank"
             rel="noopener noreferrer"
-            style="display: inline-flex; align-items: center; gap: 0.4rem;"
+            class="fayso-powered-link"
           >
             <span>Powered by</span>
             <img
@@ -147,7 +147,7 @@ export default class PilotSection extends Component {
               alt="FaySo"
               width="72"
               height="21"
-              style="height: 16px; width: auto; display: block;"
+              class="fayso-powered-logo"
             />
           </a>
         </div>
