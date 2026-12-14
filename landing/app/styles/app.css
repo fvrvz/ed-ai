@@ -821,3 +821,15 @@ body {
   gap: 0.6rem;
 }
 
+
+.fayso-powered-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.fayso-powered-logo {
+  height: 16px;
+  width: auto;
+  display: block;
+}
